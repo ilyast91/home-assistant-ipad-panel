@@ -43,3 +43,28 @@ jobs:
         run: docker build --platform '${{ matrix.platform }}' -t ipad-panel:ci ./ipad_panel
       - name: Smoke-test the built image (Compose and HAOS configuration)
         run: ./tests/smoke-docker.sh ipad-panel:ci
+  publish:
+    name: Publish multi-platform image to GHCR
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: ./ipad_panel
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/ilyast91/home-assistant-ipad-panel:latest
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

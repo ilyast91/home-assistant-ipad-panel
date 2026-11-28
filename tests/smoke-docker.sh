@@ -18,16 +18,14 @@ trap cleanup EXIT
 cd "$work"
 cp "$root/compose.yaml" .
 cp "$root/panel.example.json" panel.json
-cp -R "$root/ipad_panel" .
 export PANEL_BIND_IP=127.0.0.1 PANEL_PORT=0 HA_URL= HA_TOKEN= PANEL_PASSWORD=
-compose config -q
 if [ "$#" -eq 0 ]; then
-    compose up -d --build
-else
-    docker image inspect "$image" >/dev/null
-    printf 'services:\n  ipad-panel:\n    image: "%s"\n    pull_policy: never\n' "$image" > compose.override.yaml
-    compose up -d --no-build
+    docker build -t "$image" "$root/ipad_panel"
 fi
+docker image inspect "$image" >/dev/null
+printf 'services:\n  ipad-panel:\n    image: "%s"\n    pull_policy: never\n' "$image" > compose.override.yaml
+compose config -q
+compose up -d
 
 check_panel() {
     container=$1 mode=$2

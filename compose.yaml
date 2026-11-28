@@ -1,6 +1,6 @@
 services:
   ipad-panel:
-    build: ./ipad_panel
+    image: ghcr.io/ilyast91/home-assistant-ipad-panel:latest
     init: true
     environment:
       HA_URL: ${HA_URL:-}

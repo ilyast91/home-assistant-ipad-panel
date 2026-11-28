@@ -1,0 +1,4 @@
+services:
+  ipad-panel:
+    image: ipad-panel:local
+    build: ./ipad_panel

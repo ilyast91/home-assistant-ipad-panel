@@ -15,6 +15,8 @@ Use the panel URL directly, not HA Ingress. Hostnames are unrestricted when `all
 
 ## Home Assistant Container / Docker Compose
 
+Docker Compose pulls `ghcr.io/ilyast91/home-assistant-ipad-panel:latest`. Docker selects `linux/amd64` or `linux/arm64` automatically based on the server architecture, not the iPad.
+
 ```sh
 git clone https://github.com/ilyast91/home-assistant-ipad-panel.git
 cd home-assistant-ipad-panel
@@ -23,10 +25,14 @@ cp panel.example.json panel.json
 ```
 
 1. Leave `PANEL_PASSWORD` empty to generate a password or set your own (6+ characters) in `.env`. The example publishes port `8090` on the LAN. For tighter binding set `PANEL_BIND_IP` to the Docker host's LAN address, or `127.0.0.1` for local testing only. An existing `.env` may still use `127.0.0.1`; change it if the iPad cannot connect.
-2. Run `docker compose up -d --build`. If you did not set a password, find `Generated panel password` in `docker compose logs ipad-panel`. Open **`http://<Docker-host-LAN-IP>:8090/`** on the iPad and sign in. The example starts in demo mode.
+2. Run `docker compose up -d`. If you did not set a password, find `Generated panel password` in `docker compose logs ipad-panel`. Open **`http://<Docker-host-LAN-IP>:8090/`** on the iPad and sign in. The example starts in demo mode.
 3. For real devices, set `HA_URL` (the base URL **reachable from the panel container**, e.g. `http://192.168.1.10:8123`, without `/api`) and `HA_TOKEN` (a [long-lived access token](https://www.home-assistant.io/docs/authentication/#long-lived-access-token) from a separate non-admin HA user when possible). Set `"demo": false` in `panel.json`, then run `docker compose up -d --force-recreate`.
 
 `localhost` inside the panel container is not the HA container. If both containers share an explicit Docker network, you can use the HA service name instead. The dashboard selection lives in the `panel-data` volume; do not remove it with `docker compose down -v` unless you want to reset the saved selection.
+
+To update an existing Compose installation, run `docker compose pull && docker compose up -d`. This keeps your configuration and saved dashboard.
+
+To build from source instead (including before the GHCR package is public), use `docker compose -f compose.yaml -f compose.build.yaml up -d --build`. Use the same `-f` flags for subsequent Compose commands on that installation.
 
 ## Add and control devices
 
@@ -44,4 +50,4 @@ An automatically generated password is logged only the first time it is created 
 
 ## Development
 
-Python 3.12, standard library only. Run `python3 -m unittest discover -s tests -v` for unit tests, or `./tests/smoke-docker.sh` to build and check both launch paths against a simulated HA instance. GitHub Actions builds and smoke-tests the image on native `linux/amd64` and `linux/arm64` runners. To test an image already in the local daemon, run `./tests/smoke-docker.sh <image:tag>`. A standalone local demo can be started with `PANEL_PASSWORD='your-test-password' python3 ipad_panel/panel.py` (listens on all interfaces on port 8090).
+Python 3.12, standard library only. Run `python3 -m unittest discover -s tests -v` for unit tests, or `./tests/smoke-docker.sh` to build and check both launch paths against a simulated HA instance. GitHub Actions builds and smoke-tests the image on native `linux/amd64` and `linux/arm64` runners. On `main`, after all tests pass, it publishes both platforms under a single `latest` tag in GHCR. After the first publish, a maintainer must set the package visibility to **Public** in GitHub package settings to enable anonymous pulls. To test an image already in the local daemon, run `./tests/smoke-docker.sh <image:tag>`. A standalone local demo can be started with `PANEL_PASSWORD='your-test-password' python3 ipad_panel/panel.py` (listens on all interfaces on port 8090).
