@@ -79,7 +79,7 @@
     climateAvailability(slot);
   }
   function apply(data, version, only) {
-    var i, slot, id, value, button, flag, unit;
+    var i, slot, id, value, button, flag, unit, status, state;
     if ((!only && version < applied) || !data.values) { return; }
     if (!only) {
       applied = version;
@@ -105,8 +105,20 @@
       if (pending[id] || (only && only !== id)) { continue; }
       value = data.values[id] || ['—', ''];
       button = slot.querySelector('button.control');
+      status = slot.querySelector('.script-status');
       if (slot.querySelector('.climate')) {
         updateClimate(slot, (data.climates || {})[id], data.stale);
+      } else if (status) {
+        state = 'Unavailable';
+        if (connected && !data.stale) {
+          if (value[0] === 'on') { state = 'Running'; }
+          if (value[0] === 'off') { state = 'Idle'; }
+        }
+        if (status.textContent !== state) { status.textContent = state; }
+        if (button) {
+          button.setAttribute('data-available', state === 'Idle' ? 'yes' : 'no');
+          button.disabled = state !== 'Idle';
+        }
       } else if (button) {
         flag = value[0] === 'on';
         button.className = 'tile control' + (flag ? ' is-on' : '');
@@ -134,6 +146,10 @@
         document.getElementById('update').className = 'update warning';
         var buttons = root.querySelectorAll('.control, .climate button');
         for (var i = 0; i < buttons.length; i += 1) { buttons[i].disabled = true; }
+        var statuses = root.querySelectorAll('.script-status');
+        for (i = 0; i < statuses.length; i += 1) {
+          if (statuses[i].textContent !== 'Unavailable') { statuses[i].textContent = 'Unavailable'; }
+        }
       }
       window.setTimeout(poll, connected ? interval : Math.min(interval, 5000));
     });
@@ -141,13 +157,13 @@
   function control(event) {
     event.preventDefault();
     var form = this, button = form.querySelector('button'), feedback = form.querySelector('.feedback');
-    var id = form.elements.id.value, focused = document.activeElement === button;
+    var id = form.elements.id.value, focused = document.activeElement === button, script = button.value === 'run';
     if (button.disabled || pending[id]) { return; }
     pending[id] = true;
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
     feedback.className = 'feedback';
-    feedback.textContent = 'Working…';
+    feedback.textContent = script ? 'Starting…' : 'Working…';
     request('POST', '/control', 'csrf=' + encodeURIComponent(form.elements.csrf.value) +
       '&id=' + encodeURIComponent(id) + '&action=' + encodeURIComponent(button.value), function (code, result) {
       delete pending[id];
@@ -157,7 +173,8 @@
       applied = ++serial;
       if (code === 200) { apply(result, applied, id); }
       feedback.className = 'feedback' + (code === 200 ? '' : ' error');
-      feedback.textContent = code === 200 ? 'State confirmed' : (result.error || 'Could not confirm. Check the device and try again.');
+      feedback.textContent = code === 200 ? (script ? 'Run request sent' : 'State confirmed') :
+        (result.error || (script ? 'Could not confirm the launch. Check Home Assistant.' : 'Could not confirm. Check the device and try again.'));
       if (focused && document.activeElement === document.body && !button.disabled) { button.focus(); }
     });
   }

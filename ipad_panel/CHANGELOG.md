@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.6
+
+- Add a Scripts widget with a Run button and live running, idle, or unavailable status.
+
 ## 0.3.5
 
 - Use a full climate console on 2×2 tiles, with larger current temperature and dedicated target controls.

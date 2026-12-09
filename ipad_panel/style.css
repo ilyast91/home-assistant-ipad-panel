@@ -61,6 +61,8 @@ nav form, .entry form { display: inline-block; }
 .tile-value { display: inline-block; font-size: 31px; letter-spacing: -.035em; line-height: 1.2; margin: 9px 5px 5px 0; }
 .tile-unit { color: #bbccbf; font-size: 14px; }
 .tile.control { padding-top: 10px; }
+.script-tile .script-status { display: block; font-size: 15px; }
+.script-tile button { min-width: 64px; }
 .climate { padding: 9px 10px; }
 .climate-overview { margin: 4px 0 2px; }
 .climate-reading { min-height: 44px; margin: 0; padding-right: 50%; line-height: 26px; }

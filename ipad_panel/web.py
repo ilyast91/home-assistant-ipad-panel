@@ -25,6 +25,8 @@ UPSTREAM_ERRORS = (OSError, ValueError, HTTPException)
 RESULTS = {
     "saved": "Panel updated.", "sent": "Command sent to Home Assistant. State confirmed.",
     "failed": "The device did not confirm the command. Check its state and try again.",
+    "script_sent": "Run request sent to Home Assistant.",
+    "script_failed": "Could not confirm the launch. Check Home Assistant before trying again.",
     "unavailable": "Home Assistant is unavailable or denied the request.",
 }
 
@@ -328,25 +330,28 @@ def handler(panel):
             entity_id, label = data.get("id", ""), data.get("label", "").strip()
             if path in {"/control", "/climate"}:
                 ajax = self.headers.get("Accept") == "application/json"
+                action = data.get("action", "")
+                script = path == "/control" and action == "run" and entity_id.startswith("script.")
                 try:
                     if path == "/climate":
-                        sent = panel.confirm_climate(entity_id, data.get("action", ""), data.get("value", ""))
+                        sent = panel.confirm_climate(entity_id, action, data.get("value", ""))
                     else:
-                        sent = panel.confirm_control(entity_id, data.get("action", ""))
+                        sent = panel.confirm_control(entity_id, action)
                 except UPSTREAM_ERRORS as error:
                     if isinstance(error, HTTPError):
                         error.close()
+                    failure = "script_failed" if script else "failed"
                     if ajax:
-                        self.json_response({"error": RESULTS["failed"]}, 502)
+                        self.json_response({"error": RESULTS[failure]}, 502)
                     else:
-                        self.redirect("/?notice=failed")
+                        self.redirect(f"/?notice={failure}")
                 else:
                     if not sent:
                         self.json_response({"error": "This widget cannot be controlled right now."}, 403)
                     elif ajax:
                         self.json_response(panel.dashboard(datetime.now(timezone.utc)))
                     else:
-                        self.redirect("/?notice=sent")
+                        self.redirect("/?notice=script_sent" if script else "/?notice=sent")
                 return
             if path == "/layout":
                 self.save_layout(data)

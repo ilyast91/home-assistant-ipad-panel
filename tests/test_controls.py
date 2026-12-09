@@ -1,5 +1,7 @@
+import json
 import re
 import unittest
+from datetime import datetime, timezone
 from http.cookiejar import CookieJar
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -62,6 +64,67 @@ class ControlsTests(unittest.TestCase):
         with patch.object(panel, "request") as request:
             self.assertFalse(panel.control("switch.kettle", "turn_off"))
             request.assert_not_called()
+
+    def test_run_selected_script_and_report_its_state_without_requiring_on(self):
+        widget = {"id": "script.routine"}
+        panel = Panel(Settings.from_options({"demo": False, "timezone": "UTC", "entities": [widget]},
+                                            "http://ha/api", "token", password=PASSWORD))
+        panel.selection.save([widget], "")
+        with patch.object(panel, "request", return_value={"state": "off"}):
+            panel.poll()
+        with patch.object(panel, "request") as request, serve(handler(panel)) as url:
+            client = build_opener(HTTPCookieProcessor(CookieJar()))
+            form = {**widget, "action": "run"}
+            with self.assertRaises(HTTPError) as anonymous:
+                post(client, url + "/control", form)
+            self.assertEqual(anonymous.exception.code, 401)
+            proof = re.search(rb'name="csrf" value="([0-9a-f]+)"', client.open(url).read())[1].decode()
+            with post(client, url + "/login", {"password": PASSWORD, "csrf": proof}) as reply:
+                page = reply.read().decode()
+            form["csrf"] = re.search(r'name="csrf" value="([0-9a-f]+)"', page)[1]
+            for invalid in ({**form, "csrf": "bad"}, {**form, "id": "script.other"},
+                            {**form, "action": "turn_off"}, {**form, "id": "light.other"}):
+                with self.assertRaises(HTTPError) as rejected:
+                    post(client, url + "/control", invalid)
+                self.assertEqual(rejected.exception.code, 403)
+            request.assert_not_called()
+            request.side_effect = [[], {"state": "on"}]
+            with post(client, url + "/control", form) as reply:
+                page = reply.read().decode()
+                self.assertIn('role="status">Running', page)
+                self.assertIn('data-available="no" disabled>Run', page)
+                self.assertIn("Run request sent to Home Assistant.", page)
+            self.assertEqual([call.args for call in request.call_args_list], [
+                ("/services/script/turn_on", {"entity_id": "script.routine"}), ("/states/script.routine",),
+            ])
+            request.reset_mock()
+            with self.assertRaises(HTTPError) as running:
+                post(client, url + "/control", form)
+            self.assertEqual(running.exception.code, 403)
+            request.assert_not_called()
+            request.side_effect = [{"state": "off"}, [], {"state": "off"}]
+            panel.poll()
+            with post(client, url + "/control", form) as reply:
+                page = reply.read().decode()
+                self.assertIn('role="status">Idle', page)
+                self.assertIn("Run request sent to Home Assistant.", page)
+            request.side_effect = OSError()
+            with post(client, url + "/control", form) as reply:
+                self.assertIn(b"Could not confirm the launch", reply.read())
+            panel.poll()
+            with client.open(url + "/data") as reply:
+                self.assertTrue(json.load(reply)["stale"])
+            self.assertFalse(panel.confirm_control(widget["id"], "run"))
+
+    def test_script_readback_failure_does_not_report_launch_failure(self):
+        widgets = [{"id": "script.routine"}]
+        panel = Panel(Settings.from_options({"demo": False, "timezone": "UTC", "entities": widgets},
+                                            "http://ha/api", "token"))
+        panel.selection.save(widgets, "")
+        with patch.object(panel, "request", side_effect=[{"state": "off"}, [], OSError()]):
+            panel.poll()
+            self.assertTrue(panel.confirm_control("script.routine", "run"))
+        self.assertEqual(panel.dashboard(datetime.now(timezone.utc))["values"]["script.routine"][0], "unavailable")
 
     def test_legacy_selection_imported_once_even_after_all_removed(self):
         settings = Settings.from_options({"demo": True, "entities": [{"id": "light.kitchen"}]})

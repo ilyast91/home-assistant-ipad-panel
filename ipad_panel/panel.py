@@ -25,6 +25,8 @@ DEMO = [
     (Entity("switch.demo_socket", "Reading lamp socket", 6, 2), ("off", "")),
 ]
 DEMO_WEATHER = {"id": "weather.demo", "condition": "Sunny", "value": "4", "unit": "°C"}
+DEMO_SCRIPT = "script.demo_routine"
+CONTROL_ACTIONS = {"light": {"turn_on", "turn_off"}, "switch": {"turn_on", "turn_off"}, "script": {"run"}}
 CONTROL_WAIT = (0, .25, .5, 1)
 WEATHER_LABELS = {"partlycloudy": "Partly cloudy", "clear-night": "Clear night", "snowy-rainy": "Sleet",
                   "lightning-rainy": "Thunderstorms", "windy-variant": "Windy"}
@@ -121,6 +123,7 @@ class Panel:
         self.demo_states = {entity.id: value for entity, value in DEMO}
         self.demo_states.update({"sensor.demo_outside": ("4", "°C"),
                                  "weather.demo": (DEMO_WEATHER["value"], DEMO_WEATHER["unit"])})
+        self.demo_script_until = 0
         self.demo_climate = {"state": "heat", "attributes": {"current_temperature": 20.5, "temperature": 22,
                              "temperature_unit": "°C", "min_temp": 16, "max_temp": 30, "target_temp_step": .5,
                              "supported_features": 1, "hvac_modes": ["off", "heat", "cool", "auto"]}}
@@ -207,7 +210,8 @@ class Panel:
     def catalogue(self):
         if self.settings.demo:
             return {**{entity.id: entity.label for entity, _ in DEMO}, "weather.demo": "Demo weather",
-                    "sensor.demo_outside": "Outdoor temperature", "climate.demo_hall": "Hall thermostat"}
+                    "sensor.demo_outside": "Outdoor temperature", "climate.demo_hall": "Hall thermostat",
+                    DEMO_SCRIPT: "Demo routine"}
         states = self.all_states()
         entities = {}
         for item in states:
@@ -228,20 +232,24 @@ class Panel:
     def control(self, entity_id, action):
         domain = entity_id.partition(".")[0]
         with self.selection.lock:
-            if (self.settings.demo or domain not in {"light", "switch"} or
-                    action not in {"turn_on", "turn_off"} or
+            if (self.settings.demo or action not in CONTROL_ACTIONS.get(domain, ()) or
                     not any(entity.id == entity_id for entity in self.selection.entities)):
                 return False
-            self.request(f"/services/{domain}/{action}", {"entity_id": entity_id})
+            # script.turn_on starts the script without waiting for its sequence to finish.
+            service = "turn_on" if action == "run" else action
+            self.request(f"/services/{domain}/{service}", {"entity_id": entity_id})
         self.changed.set()
         return True
 
     def confirm_control(self, entity_id, action):
-        if action not in {"turn_on", "turn_off"} or entity_id.partition(".")[0] not in {"light", "switch"}:
+        domain = entity_id.partition(".")[0]
+        if action not in CONTROL_ACTIONS.get(domain, ()):
             return False
+        script = domain == "script"
+        allowed_states = {"off"} if script else {"on", "off"}
         with self.lock:
             states = {entity.id: value[0] for entity, value in zip(self.snapshot.entities, self.snapshot.values)}
-            if (entity_id not in {entity.id for entity in self.entities} or states.get(entity_id) not in {"on", "off"} or
+            if (entity_id not in {entity.id for entity in self.entities} or states.get(entity_id) not in allowed_states or
                     self.snapshot.stale or not self.snapshot.updated_at or
                     (datetime.now(timezone.utc) - self.snapshot.updated_at).total_seconds() > self.settings.refresh_seconds * 2 + 5):
                 return False
@@ -252,11 +260,24 @@ class Panel:
         try:
             target = action.removeprefix("turn_")
             if self.settings.demo:
-                self.demo_states[entity_id] = (target, "")
-                value = self.demo_states[entity_id]
+                if script:
+                    if entity_id != DEMO_SCRIPT:
+                        return False
+                    self.demo_script_until = monotonic() + 3
+                    value = ("on", "")
+                else:
+                    value = self.demo_states[entity_id] = (target, "")
+            elif not self.control(entity_id, action):
+                return False
+            elif script:
+                # Readback reports activity, not whether the launch request succeeded.
+                try:
+                    value = self.get_state(Entity(entity_id, entity_id))
+                except UPSTREAM_ERRORS as error:
+                    if isinstance(error, HTTPError):
+                        error.close()
+                    value = ("unavailable", "")
             else:
-                if not self.control(entity_id, action):
-                    return False
                 for delay in CONTROL_WAIT:
                     if delay:
                         sleep(delay)
@@ -388,6 +409,8 @@ class Panel:
                 if entity.id.startswith("climate."):
                     climate_states[entity.id] = self.demo_climate if self.settings.demo else self.read_state(entity.id)
                     values.append((climate_states[entity.id]["state"], ""))
+                elif self.settings.demo and entity.id == DEMO_SCRIPT:
+                    values.append(("on" if monotonic() < self.demo_script_until else "off", ""))
                 else:
                     values.append(self.demo_states.get(entity.id, ("—", "")) if self.settings.demo else self.get_state(entity))
             try:

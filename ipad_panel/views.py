@@ -16,6 +16,7 @@ WEATHER_ICONS = {'Sunny': '☀', 'Clear night': '☾', 'Partly cloudy': '⛅', '
 ICONS = {
     'light': 'M8 15c0-2-3-3-3-7a7 7 0 0 1 14 0c0 4-3 5-3 7 M9 18h6 M10 21h4',
     'switch': 'M9 3v5 M15 3v5 M7 8h10v3a5 5 0 0 1-5 5v5 M17 11a5 5 0 0 1-5 5',
+    'script': 'M8 5l12 7-12 7z',
     'temperature': 'M10 14V6a2 2 0 0 1 4 0v8a4 4 0 1 1-4 0z M12 11v6',
     'binary_sensor': 'M5 21h14 M7 21V3h10v18 M14 12h.1',
     'sensor': 'M3 12h4l3-7 4 14 3-7h4',
@@ -143,6 +144,17 @@ def render(settings, snapshot, now, entities, csrf='', notice='', theme='dark', 
         label_html = f'<span class="tile-label">{glyph(kind)}<span class="tile-name">{label}</span></span>'
         if domain == 'climate':
             inner = climate_tile(entity, status['climates'].get(entity.id), status['stale'], csrf, label_html)
+        elif domain == 'script':
+            if status['stale']:
+                value = 'unavailable'
+            state = {'on': 'Running', 'off': 'Idle'}.get(value, 'Unavailable')
+            available = value == 'off'
+            button = (f'<button class="control" type="submit" name="action" value="run" aria-label="Run {label}" '
+                      f'data-available="{"yes" if available else "no"}"{"" if available else " disabled"}>Run</button>')
+            content = (f'{label_html}<span class="script-status tile-value" role="status">{state}</span>')
+            inner = (f'<form method="post" action="/control" class="tile script-tile control-form">{fields(csrf, entity.id)}'
+                     f'{content}{button}<span class="feedback" role="status"></span></form>' if csrf
+                     else f'<div class="tile script-tile">{content}</div>')
         elif controlled and csrf:
             available = value in {'on', 'off'} and not status['stale']
             state = {'on': 'On', 'off': 'Off'}.get(value, 'Unavailable')
@@ -231,7 +243,8 @@ def editor_page(panel, csrf):
             '<details open id="library"><summary>Add a widget</summary><div class="catalogue">'
             '<form id="device-search" class="search"><label>Find by name or entity ID<input name="q" maxlength="100" placeholder="Living room, sensor…"></label>'
             '<label>Type<select name="type"><option value="all">All</option><option value="light">Lights</option>'
-            '<option value="switch">Switches</option><option value="climate">Climate</option><option value="sensor">Sensors</option><option value="weather">Weather</option></select></label>'
+            '<option value="switch">Switches</option><option value="script">Scripts</option><option value="climate">Climate</option>'
+            '<option value="sensor">Sensors</option><option value="weather">Weather</option></select></label>'
             '<button type="submit">Search</button></form><div class="editor-columns"><section><p id="search-note" role="status" class="hint" tabindex="-1"></p>'
             '<ul id="results" class="results"></ul><div id="pages" class="toolbar"></div></section>'
             '<section class="inspector"><h2>Preview</h2><div id="preview" class="tile"><span class="hint">Choose a result to preview it.</span></div>'

@@ -42,8 +42,8 @@ try {
     if (reply.exceptionDetails) { throw Error(reply.exceptionDetails.exception.description); }
     return reply.result.value;
   }
-  const wait = async expression => {
-    for (let i = 0; i < 50; i++) {
+  const wait = async (expression, attempts = 50) => {
+    for (let i = 0; i < attempts; i++) {
       if (await js(expression)) { return; }
       await sleep(100);
     }
@@ -133,7 +133,11 @@ try {
   await js(`document.querySelector('#results button').click(); document.getElementById('add-label').value = 'Терморегулятор гостиная Кондиционер'; document.getElementById('add-widget').click();
     document.querySelector('[data-cell="16"]').click(); document.querySelector('[data-width="2"][data-height="2"]').click()`);
   assert.match(await js(`document.querySelector('[data-widget="climate.demo_hall"]').textContent`), /2 × 2/);
-  await js('document.getElementById("save-layout").click()');
+  await js(`var type = document.querySelector('#device-search select'); type.value = 'script'; type.dispatchEvent(new Event('change'));`);
+  await wait(`document.querySelector('#results button') && /Demo routine/.test(document.querySelector('#results').textContent)`);
+  await js(`document.querySelector('#results button').click()`);
+  assert.match(await js(`document.getElementById('preview').textContent`), /Run \/ status/);
+  await js(`document.getElementById('add-widget').click(); document.getElementById('save-layout').click()`);
   await wait(`document.querySelector('#dashboard [data-id="sensor.demo_outside"]')`);
   assert.equal(await js('document.documentElement.getAttribute("data-theme")'), 'light');
   assert.equal(await js('document.documentElement.getAttribute("data-palette")'), 'ocean');
@@ -221,6 +225,14 @@ try {
     }
     assert.equal(backgrounds.size, 8, `All ${theme} palettes must have distinct backgrounds`);
   }
+  await wait(`document.querySelector('.script-tile button:not(:disabled)')`);
+  assert.equal(await js(`document.querySelector('.script-status').textContent`), 'Idle');
+  await js(`document.querySelector('.script-tile button').click()`);
+  await wait(`document.querySelector('.script-status').textContent === 'Running'`);
+  assert.equal(await js(`document.querySelector('.script-tile button').disabled`), true);
+  // HA polling and dashboard polling can be out of phase.
+  const interval = await js(`Number(document.getElementById('dashboard').getAttribute('data-interval'))`);
+  await wait(`document.querySelector('.script-status').textContent === 'Idle' && !document.querySelector('.script-tile button').disabled`, (2 * interval + 5) * 10);
   await command('Page.enable');
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `(function () {
     var RealXHR = window.XMLHttpRequest, realTimeout = window.setTimeout;
@@ -244,7 +256,8 @@ try {
   assert.equal(await js('Array.prototype.every.call(document.querySelectorAll(".control"), function (button) { return button.disabled; })'), true);
   assert.equal(await js('document.getElementById("clock-sync").textContent'), 'Clock not synchronized');
   assert.equal(await js('Array.prototype.every.call(document.querySelectorAll(".climate button, .climate select"), function (input) { return input.disabled; })'), true);
-  console.log('Browser smoke passed: light and climate controls (including outage), clock, weather, themes, grid, focus, draft protection, catalogue and time zone.');
+  assert.equal(await js(`document.querySelector('.script-status').textContent`), 'Unavailable');
+  console.log('Browser smoke passed: light, climate and script controls (including outage), clock, weather, themes, grid, focus, draft protection, catalogue and time zone.');
 } finally {
   if (socket) { socket.close(); }
   chrome.kill();
