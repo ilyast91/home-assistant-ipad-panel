@@ -1,7 +1,7 @@
 // Browser-level interaction check. Run against a password-protected demo server.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -11,16 +11,25 @@ const chrome = spawn(process.env.CHROME || 'google-chrome', [
   '--headless', '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0',
   '--user-data-dir=' + dir, '--window-size=1024,768', 'about:blank'
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
-let socket;
+let socket, stderr = '', launchError;
+const closed = new Promise(resolve => chrome.once('close', resolve));
+chrome.once('error', error => { launchError = error; });
+chrome.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-6000); });
 try {
-  const port = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error('Chromium debugger not ready')), 10000);
-    chrome.once('error', error => { clearTimeout(timer); reject(error); });
-    chrome.stderr.on('data', chunk => {
-      const match = chunk.toString().match(/DevTools listening on ws:\/\/[^:]+:(\d+)/);
-      if (match) { clearTimeout(timer); resolve(match[1]); }
-    });
-  });
+  let port;
+  for (let i = 0; i < 100; i++) {
+    if (launchError) { throw launchError; }
+    if (chrome.exitCode !== null || chrome.signalCode !== null) { break; }
+    try {
+      const endpoint = await readFile(join(dir, 'DevToolsActivePort'), 'utf8');
+      port = endpoint.match(/^(\d+)\r?\n/)?.[1];
+      if (port) { break; }
+    } catch (error) {
+      if (error.code !== 'ENOENT') { throw error; }
+    }
+    await sleep(100);
+  }
+  if (!port) { throw Error(`Chromium debugger not ready (exit ${chrome.exitCode ?? chrome.signalCode ?? 'none'}):\n${stderr}`); }
   const [tab] = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   socket = new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
@@ -261,6 +270,6 @@ try {
 } finally {
   if (socket) { socket.close(); }
   chrome.kill();
-  await new Promise(resolve => { if (chrome.exitCode !== null || chrome.signalCode !== null) { resolve(); } else { chrome.once('close', resolve); } });
+  await closed;
   await rm(dir, { recursive: true, force: true, maxRetries: 3 });
 }

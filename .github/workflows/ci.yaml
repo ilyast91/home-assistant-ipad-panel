@@ -19,11 +19,17 @@ jobs:
       - name: Test dashboard and editor in Chromium
         env:
           PANEL_PASSWORD: browser-ci-demo-only
+          CHROME_VERSION: '158.0.8127.88'
         run: |
+          browser=$(mktemp -d)
+          curl -fsSL --retry 3 "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VERSION/linux64/chrome-headless-shell-linux64.zip" -o "$browser/chrome.zip"
+          unzip -q "$browser/chrome.zip" -d "$browser"
+          export CHROME="$browser/chrome-headless-shell-linux64/chrome-headless-shell"
+          "$CHROME" --version
           state=$(mktemp -d)
           PANEL_STATE_DIR="$state" python ipad_panel/panel.py &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; rm -rf "$state"' EXIT
+          trap 'kill "$pid" 2>/dev/null || true; rm -rf "$state" "$browser"' EXIT
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8090/healthz >/dev/null
           node tests/browser.mjs
   docker:
