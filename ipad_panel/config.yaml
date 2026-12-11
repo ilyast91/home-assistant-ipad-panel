@@ -1,5 +1,5 @@
 name: iPad Panel
-version: "0.3.6"
+version: "0.3.7"
 slug: ipad_panel
 description: Password-protected Home Assistant panel for old iPads
 url: https://github.com/ilyast91/home-assistant-ipad-panel
@@ -37,3 +37,4 @@ schema:
   entities:
     - id: str
       label: str?
+      variant: list(default|light_rgb)?

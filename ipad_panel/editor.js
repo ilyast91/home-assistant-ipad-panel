@@ -6,7 +6,7 @@
   var picked = '', preview = null, drag = null, searchSerial = 0, themePending = false, saving = false;
   var csrf = root.querySelector('[name=csrf]').value;
   var board = get('board'), save = get('save-layout'), note = get('edit-note');
-  var label = get('widget-label'), remove = get('remove-widget'), weather = get('weather-source');
+  var label = get('widget-label'), remove = get('remove-widget'), weather = get('weather-source'), variant = get('widget-variant');
   var add = get('add-widget'), results = get('results'), search = get('device-search');
   var offset = 0, chosenType = 'all', query = '', dirty = false, scrollTimer = null;
 
@@ -115,6 +115,9 @@
     get('selected-id').textContent = selected ? selected.id : 'Select a widget or add one below.';
     label.disabled = remove.disabled = !selected;
     label.value = selected ? selected.label : '';
+    variant.disabled = !selected || selected.id.split('.')[0] !== 'light';
+    get('widget-variant-row').hidden = variant.disabled;
+    variant.value = selected && selected.variant || 'default';
     moves = root.querySelectorAll('[data-width], [data-move]');
     for (i = 0; i < moves.length; i += 1) {
       moves[i].disabled = !selected;
@@ -331,6 +334,10 @@
       changed();
     }
   };
+  variant.onchange = function () {
+    var tile = find(picked);
+    if (tile && !saving && !variant.disabled) { tile.variant = variant.value; changed(); }
+  };
   remove.onclick = function () {
     if (saving) { return; }
     tiles = tiles.filter(function (t) { return t.id !== picked; }); picked = '';
@@ -351,7 +358,7 @@
   };
   weather.onchange = function () { if (!saving) { model.weather = weather.value; changed(); } };
   save.onclick = function () {
-    saving = true; save.disabled = true; label.disabled = true; weather.disabled = true; note.textContent = 'Saving layout…';
+    saving = true; save.disabled = true; label.disabled = true; variant.disabled = true; weather.disabled = true; note.textContent = 'Saving layout…';
     request('/layout', { widgets: JSON.stringify(tiles), weather: model.weather }, function (status, data) {
       if (status === 200 && data.saved) { dirty = false; window.location.assign('/'); }
       else { saving = false; weather.disabled = false; draw(); changed(data.error || 'Could not save. Try again.'); }

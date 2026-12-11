@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from auth import MIN_PASSWORD, choose_password
 from climate import command as climate_command, confirmed as climate_confirmed, describe as describe_climate
+from lighting import command as light_command, describe as describe_light
 from selection import ENTITY_ID, Entity, Selection, checked_zone, parse_entities
 from web import UPSTREAM_ERRORS, handler, render  # Re-exported for tests.
 
@@ -26,6 +27,7 @@ DEMO = [
 ]
 DEMO_WEATHER = {"id": "weather.demo", "condition": "Sunny", "value": "4", "unit": "°C"}
 DEMO_SCRIPT = "script.demo_routine"
+DEMO_LIGHT = "light.demo_color"
 CONTROL_ACTIONS = {"light": {"turn_on", "turn_off"}, "switch": {"turn_on", "turn_off"}, "script": {"run"}}
 CONTROL_WAIT = (0, .25, .5, 1)
 WEATHER_LABELS = {"partlycloudy": "Partly cloudy", "clear-night": "Clear night", "snowy-rainy": "Sleet",
@@ -109,6 +111,7 @@ class Snapshot:
     entities: tuple[Entity, ...] = ()
     weather: dict | None = None
     climates: dict = field(default_factory=dict)
+    lights: dict = field(default_factory=dict)
 
 
 class Panel:
@@ -124,6 +127,8 @@ class Panel:
         self.demo_states.update({"sensor.demo_outside": ("4", "°C"),
                                  "weather.demo": (DEMO_WEATHER["value"], DEMO_WEATHER["unit"])})
         self.demo_script_until = 0
+        self.demo_light = {"state": "on", "attributes": {"supported_color_modes": ["rgb"],
+                           "brightness": 255, "rgb_color": [255, 166, 87]}}
         self.demo_climate = {"state": "heat", "attributes": {"current_temperature": 20.5, "temperature": 22,
                              "temperature_unit": "°C", "min_temp": 16, "max_temp": 30, "target_temp_step": .5,
                              "supported_features": 1, "hvac_modes": ["off", "heat", "cool", "auto"]}}
@@ -211,7 +216,7 @@ class Panel:
         if self.settings.demo:
             return {**{entity.id: entity.label for entity, _ in DEMO}, "weather.demo": "Demo weather",
                     "sensor.demo_outside": "Outdoor temperature", "climate.demo_hall": "Hall thermostat",
-                    DEMO_SCRIPT: "Demo routine"}
+                    DEMO_SCRIPT: "Demo routine", DEMO_LIGHT: "Demo color light"}
         states = self.all_states()
         entities = {}
         for item in states:
@@ -233,7 +238,7 @@ class Panel:
         domain = entity_id.partition(".")[0]
         with self.selection.lock:
             if (self.settings.demo or action not in CONTROL_ACTIONS.get(domain, ()) or
-                    not any(entity.id == entity_id for entity in self.selection.entities)):
+                    not any(entity.id == entity_id and entity.variant == "default" for entity in self.selection.entities)):
                 return False
             # script.turn_on starts the script without waiting for its sequence to finish.
             service = "turn_on" if action == "run" else action
@@ -249,7 +254,7 @@ class Panel:
         allowed_states = {"off"} if script else {"on", "off"}
         with self.lock:
             states = {entity.id: value[0] for entity, value in zip(self.snapshot.entities, self.snapshot.values)}
-            if (entity_id not in {entity.id for entity in self.entities} or states.get(entity_id) not in allowed_states or
+            if (not any(e.id == entity_id and e.variant == "default" for e in self.entities) or states.get(entity_id) not in allowed_states or
                     self.snapshot.stale or not self.snapshot.updated_at or
                     (datetime.now(timezone.utc) - self.snapshot.updated_at).total_seconds() > self.settings.refresh_seconds * 2 + 5):
                 return False
@@ -266,6 +271,8 @@ class Panel:
                     self.demo_script_until = monotonic() + 3
                     value = ("on", "")
                 else:
+                    if entity_id == DEMO_LIGHT:
+                        self.demo_light["state"] = target
                     value = self.demo_states[entity_id] = (target, "")
             elif not self.control(entity_id, action):
                 return False
@@ -345,6 +352,72 @@ class Panel:
                 self.revision += 1
             self.changed.set()
 
+    def light_state(self, entity_id):
+        if self.settings.demo:
+            data = self.demo_light if entity_id == DEMO_LIGHT else {"state": self.demo_states.get(entity_id, ("unavailable", ""))[0]}
+        else:
+            data = self.read_state(entity_id)
+        return describe_light(data)
+
+    def confirm_light(self, entity_id, action, value):
+        with self.lock:
+            snapshot = self.snapshot
+            if (not any(e.id == entity_id and e.variant == "light_rgb" for e in self.entities)
+                    or snapshot.stale or not snapshot.updated_at
+                    or (datetime.now(timezone.utc) - snapshot.updated_at).total_seconds() > self.settings.refresh_seconds * 2 + 5):
+                return False
+            requested = light_command(snapshot.lights.get(entity_id), action, value)
+            if requested is None:
+                return False
+            if entity_id in self.pending:
+                raise TimeoutError("This widget already has a command in progress.")
+            self.pending.add(entity_id)
+            self.revision += 1
+        service, payload = requested
+        try:
+            target = service.removeprefix("turn_")
+            if self.settings.demo:
+                if entity_id == DEMO_LIGHT:
+                    self.demo_light["state"] = target
+                    if "rgb_color" in payload:
+                        self.demo_light["attributes"]["rgb_color"] = payload["rgb_color"]
+                    if "brightness_pct" in payload:
+                        self.demo_light["attributes"]["brightness"] = round(payload["brightness_pct"] * 255 / 100)
+                self.demo_states[entity_id] = (target, "")
+                state = self.light_state(entity_id)
+            else:
+                with self.selection.lock:
+                    if not any(e.id == entity_id and e.variant == "light_rgb" for e in self.selection.entities):
+                        return False
+                    self.request(f"/services/light/{service}", {"entity_id": entity_id, **payload})
+                if payload:
+                    # HA can translate or quantize settings; a readback failure does not undo the command.
+                    try:
+                        state = self.light_state(entity_id)
+                    except UPSTREAM_ERRORS as error:
+                        if isinstance(error, HTTPError):
+                            error.close()
+                        state = describe_light({"state": "unavailable"})
+                else:
+                    for delay in CONTROL_WAIT:
+                        if delay:
+                            sleep(delay)
+                        state = self.light_state(entity_id)
+                        if state["power"] == target:
+                            break
+                    else:
+                        raise TimeoutError("Home Assistant did not confirm the new light state.")
+            with self.lock:
+                self.snapshot = replace(self.snapshot, lights={**self.snapshot.lights, entity_id: state}, values=tuple(
+                    (state["power"], "") if entity.id == entity_id else previous
+                    for entity, previous in zip(self.snapshot.entities, self.snapshot.values)))
+            return True
+        finally:
+            with self.lock:
+                self.pending.remove(entity_id)
+                self.revision += 1
+            self.changed.set()
+
     def read_weather(self, entity_id):
         if self.settings.demo:
             return DEMO_WEATHER if entity_id else None
@@ -403,14 +476,19 @@ class Panel:
                 return
             revision = self.revision
         try:
-            climate_states = {}
+            climate_states, lights = {}, {}
             values = []
             for entity in entities:
-                if entity.id.startswith("climate."):
+                if entity.variant == "light_rgb":
+                    lights[entity.id] = self.light_state(entity.id)
+                    values.append((lights[entity.id]["power"], ""))
+                elif entity.id.startswith("climate."):
                     climate_states[entity.id] = self.demo_climate if self.settings.demo else self.read_state(entity.id)
                     values.append((climate_states[entity.id]["state"], ""))
                 elif self.settings.demo and entity.id == DEMO_SCRIPT:
                     values.append(("on" if monotonic() < self.demo_script_until else "off", ""))
+                elif self.settings.demo and entity.id == DEMO_LIGHT:
+                    values.append((self.demo_light["state"], ""))
                 else:
                     values.append(self.demo_states.get(entity.id, ("—", "")) if self.settings.demo else self.get_state(entity))
             try:
@@ -434,7 +512,8 @@ class Panel:
         else:
             with self.lock:
                 if revision == self.revision:
-                    self.snapshot = Snapshot(tuple(values), datetime.now(timezone.utc), entities=entities, weather=weather, climates=climates)
+                    self.snapshot = Snapshot(tuple(values), datetime.now(timezone.utc), entities=entities,
+                                             weather=weather, climates=climates, lights=lights)
 
     def run(self, stop):
         while not stop.is_set():

@@ -43,8 +43,8 @@ def stylesheet():
             groups = {
                 'body': f'background:{bg};color:{text}',
                 '.tile, .weather': f'background:{surface};color:{text};border-color:{border}',
-                '.appearance, .inspector, .catalogue, .board, .empty, .climate-options, .console-targets': f'background:{tint};border-color:{border}',
-                'button, .button, select, input, .climate-disclosure summary, .palette-choice': f'background:{tint};border-color:{input_border}',
+                '.appearance, .inspector, .catalogue, .board, .empty, .climate-options, .light-options, .console-targets': f'background:{tint};border-color:{border}',
+                'button, .button, select, input, .climate-disclosure summary, .light-disclosure summary, .palette-choice': f'background:{tint};border-color:{input_border}',
                 '.tile-label, .hint, #date, .tile-unit, .results small, .climate-caption': f'color:{soft}',
                 '.update:not(.warning)': f'color:{soft}',
                 '.update time': f'color:{text}',

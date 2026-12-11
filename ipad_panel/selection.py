@@ -19,6 +19,7 @@ class Entity:
     cell: int = 0
     width: int = 1
     height: int = 1
+    variant: str = "default"
 
 
 def parse_entities(raw):
@@ -38,6 +39,9 @@ def parse_entities(raw):
             raise ValueError("Widget labels must be at most 120 characters.")
         if entity_id in ids:
             raise ValueError("This entity is already on the panel.")
+        variant = item.get("variant", "default")
+        if variant != "default" and (variant != "light_rgb" or not entity_id.startswith("light.")):
+            raise ValueError("The RGB light card requires a light entity.")
         width, height = item.get("width", 1), item.get("height", 1)
         if type(width) is not int or type(height) is not int or width not in (1, 2) or height not in (1, 2):
             raise ValueError("A widget does not fit in the grid.")
@@ -55,7 +59,7 @@ def parse_entities(raw):
             raise ValueError("Widgets cannot overlap.")
         occupied.update(cells)
         ids.add(entity_id)
-        entities.append(Entity(entity_id, label, cell, width, height))
+        entities.append(Entity(entity_id, label, cell, width, height, variant))
     return tuple(sorted(entities, key=lambda entity: entity.cell))
 
 

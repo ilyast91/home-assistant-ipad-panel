@@ -27,6 +27,8 @@ RESULTS = {
     "failed": "The device did not confirm the command. Check its state and try again.",
     "script_sent": "Run request sent to Home Assistant.",
     "script_failed": "Could not confirm the launch. Check Home Assistant before trying again.",
+    "light_sent": "Light settings sent to Home Assistant.",
+    "light_failed": "Could not update the light. Check its state and try again.",
     "unavailable": "Home Assistant is unavailable or denied the request.",
 }
 
@@ -241,7 +243,7 @@ def handler(panel):
                 return
             path = target.path
             if path not in {"/login", "/logout", "/settings/add", "/settings/rename", "/settings/remove", "/control",
-                            "/layout", "/theme", "/palette", "/timezone", "/climate"}:
+                            "/layout", "/theme", "/palette", "/timezone", "/climate", "/light"}:
                 self.respond("Not found", 404, "text/plain")
                 return
             if not auth.password:
@@ -328,19 +330,22 @@ def handler(panel):
                     self.json_response({"theme": panel.selection.theme})
                 return
             entity_id, label = data.get("id", ""), data.get("label", "").strip()
-            if path in {"/control", "/climate"}:
+            if path in {"/control", "/climate", "/light"}:
                 ajax = self.headers.get("Accept") == "application/json"
                 action = data.get("action", "")
                 script = path == "/control" and action == "run" and entity_id.startswith("script.")
+                light = path == "/light"
                 try:
                     if path == "/climate":
                         sent = panel.confirm_climate(entity_id, action, data.get("value", ""))
+                    elif light:
+                        sent = panel.confirm_light(entity_id, action, data.get("value", ""))
                     else:
                         sent = panel.confirm_control(entity_id, action)
                 except UPSTREAM_ERRORS as error:
                     if isinstance(error, HTTPError):
                         error.close()
-                    failure = "script_failed" if script else "failed"
+                    failure = "light_failed" if light else "script_failed" if script else "failed"
                     if ajax:
                         self.json_response({"error": RESULTS[failure]}, 502)
                     else:
@@ -351,7 +356,8 @@ def handler(panel):
                     elif ajax:
                         self.json_response(panel.dashboard(datetime.now(timezone.utc)))
                     else:
-                        self.redirect("/?notice=script_sent" if script else "/?notice=sent")
+                        notice = "light_sent" if light else "script_sent" if script else "sent"
+                        self.redirect(f"/?notice={notice}")
                 return
             if path == "/layout":
                 self.save_layout(data)

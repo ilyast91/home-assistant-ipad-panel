@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.7
+
+- Add an optional RGB light card with on/off, brightness, and RGB color controls. Keep the existing light switch card as the default.
+
 ## 0.3.6
 
 - Add a Scripts widget with a Run button and live running, idle, or unavailable status.

@@ -78,6 +78,45 @@
     }
     climateAvailability(slot);
   }
+  function lightAvailability(tile, active) {
+    var controls = tile.querySelectorAll('.light-form input[name=value], .light-form button');
+    for (var i = 0; i < controls.length; i += 1) {
+      controls[i].disabled = !active || controls[i].form.hidden;
+    }
+  }
+  function updateLightInput(tile, action, supported, value) {
+    var form = tile.querySelector('.light-form[data-action=' + action + ']'), input = form.elements.value;
+    form.hidden = !supported;
+    value = String(value);
+    if (!input.hasAttribute('data-edited') && document.activeElement !== input) {
+      input.value = value;
+      if (action === 'brightness') { form.querySelector('.light-draft').textContent = value + '%'; }
+    }
+  }
+  function updateLight(tile, state, stale) {
+    state = state || {};
+    var active = connected && !stale && (state.power === 'on' || state.power === 'off');
+    var on = state.power === 'on', power = tile.querySelector('.light-power'), level = tile.querySelector('.light-level');
+    var swatch = tile.querySelector('.light-swatch'), toggle = tile.querySelector('.light-toggle');
+    var powerText = active ? (on ? 'On' : 'Off') : 'Unavailable';
+    var levelText = active && state.brightness != null ? state.brightness + '%' : '—';
+    if (power.textContent !== powerText) { power.textContent = powerText; }
+    if (level.textContent !== levelText) { level.textContent = levelText; }
+    if (state.power) { level.hidden = !state.canDim; }
+    swatch.hidden = !active || !state.color;
+    swatch.style.backgroundColor = state.color || '';
+    if (!toggle) { return; }
+    if (state.power) {
+      toggle.value = on ? 'turn_off' : 'turn_on';
+      toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var disclosure = tile.querySelector('.light-disclosure');
+      disclosure.hidden = !state.canDim && !state.canColor;
+      if (disclosure.hidden) { disclosure.removeAttribute('open'); }
+      updateLightInput(tile, 'brightness', state.canDim, state.brightness == null ? 100 : state.brightness);
+      updateLightInput(tile, 'color', state.canColor, state.color || '#ffffff');
+    }
+    lightAvailability(tile, active);
+  }
   function apply(data, version, only) {
     var i, slot, id, value, button, flag, unit, status, state;
     if ((!only && version < applied) || !data.values) { return; }
@@ -106,8 +145,11 @@
       value = data.values[id] || ['—', ''];
       button = slot.querySelector('button.control');
       status = slot.querySelector('.script-status');
+      var light = slot.querySelector('.light-tile');
       if (slot.querySelector('.climate')) {
         updateClimate(slot, (data.climates || {})[id], data.stale);
+      } else if (light) {
+        updateLight(light, (data.lights || {})[id], data.stale);
       } else if (status) {
         state = 'Unavailable';
         if (connected && !data.stale) {
@@ -150,6 +192,8 @@
         for (i = 0; i < statuses.length; i += 1) {
           if (statuses[i].textContent !== 'Unavailable') { statuses[i].textContent = 'Unavailable'; }
         }
+        var lights = root.querySelectorAll('.light-tile');
+        for (i = 0; i < lights.length; i += 1) { updateLight(lights[i], null, true); }
       }
       window.setTimeout(poll, connected ? interval : Math.min(interval, 5000));
     });
@@ -211,6 +255,63 @@
       if (focused && !(mode && code === 200) && document.activeElement === document.body && !button.disabled) { button.focus(); }
     });
   }
+  function lightControl(event) {
+    event.preventDefault();
+    var form = this, tile = form.parentNode, id = form.elements.id.value;
+    while (tile && !tile.classList.contains('light-tile')) { tile = tile.parentElement; }
+    var button = form.querySelector('button'), input = form.elements.value;
+    if (!tile || button.disabled || pending[id]) { return; }
+    var action = input ? form.elements.action.value : button.value, feedback = tile.querySelector('.feedback');
+    if (action === 'color' && !/^#[0-9a-f]{6}$/i.test(input.value)) {
+      feedback.className = 'feedback error'; feedback.textContent = 'Enter a color like #ffa657.';
+      input.focus();
+      return;
+    }
+    var focused = document.activeElement === button || document.activeElement === input;
+    pending[id] = true;
+    lightAvailability(tile, false);
+    tile.setAttribute('aria-busy', 'true');
+    feedback.className = 'feedback'; feedback.textContent = 'Working…';
+    request('POST', '/light', 'csrf=' + encodeURIComponent(form.elements.csrf.value) +
+      '&id=' + encodeURIComponent(id) + '&action=' + encodeURIComponent(action) +
+      '&value=' + encodeURIComponent(input ? input.value : ''), function (code, result) {
+      delete pending[id]; tile.removeAttribute('aria-busy');
+      applied = ++serial;
+      if (code === 200) {
+        if (input) { input.removeAttribute('data-edited'); }
+        apply(result, applied, id);
+      } else {
+        lightAvailability(tile, connected && tile.querySelector('.light-power').textContent !== 'Unavailable');
+      }
+      feedback.className = 'feedback' + (code === 200 ? '' : ' error');
+      feedback.textContent = code === 200 ? (input ? 'Settings sent' : 'State confirmed') :
+        (result.error || 'Could not update the light. Check Home Assistant.');
+      if (focused && document.activeElement === document.body && !button.disabled) { button.focus(); }
+    });
+  }
+  var lightForms = root.querySelectorAll('.light-form');
+  function lightInput(event) {
+    if (event.target.name !== 'value') { return; }
+    event.target.setAttribute('data-edited', '');
+    var draft = this.querySelector('.light-draft');
+    if (draft) { draft.textContent = event.target.value + '%'; }
+  }
+  for (var i = 0; i < lightForms.length; i += 1) {
+    var form = lightForms[i];
+    form.addEventListener('submit', lightControl, false);
+    form.addEventListener('input', lightInput, false);
+    form.addEventListener('change', lightInput, false);
+    var enhancement = form.querySelector('.light-presets, .light-draft');
+    if (enhancement) { enhancement.hidden = false; }
+  }
+  var swatches = root.querySelectorAll('.light-options [data-rgb]');
+  for (i = 0; i < swatches.length; i += 1) {
+    swatches[i].addEventListener('click', function () {
+      var input = this.form.elements.value;
+      input.value = this.getAttribute('data-rgb');
+      input.setAttribute('data-edited', '');
+    }, false);
+  }
   var forms = root.querySelectorAll('.control-form');
   for (var j = 0; j < forms.length; j += 1) { forms[j].addEventListener('submit', control, false); }
   var climates = root.querySelectorAll('.climate-form');
@@ -220,15 +321,16 @@
       if (event.target.name === 'value') { this._picked = event.target; }
     }, false);
   }
-  var disclosures = root.querySelectorAll('.climate-disclosure');
+  var disclosures = root.querySelectorAll('.climate-disclosure, .light-disclosure');
   function closeOthers(keep) {
     for (var i = 0; i < disclosures.length; i += 1) {
       if (disclosures[i] !== keep) { disclosures[i].removeAttribute('open'); }
     }
   }
   function placeMenu(disclosure) {
-    var menu = disclosure.querySelector('.climate-options');
-    var box = disclosure.querySelector('summary').getBoundingClientRect();
+    var menu = disclosure.querySelector('.climate-options, .light-options');
+    var anchor = disclosure.classList.contains('light-disclosure') ? disclosure.parentElement : disclosure.querySelector('summary');
+    var box = anchor.getBoundingClientRect();
     var above = Math.max(0, box.top - 8), below = Math.max(0, window.innerHeight - box.bottom - 8);
     var height = Math.min(menu.scrollHeight + 2, window.innerHeight / 2);
     var upward = below < height && above > below;
@@ -237,12 +339,14 @@
     menu.style.maxHeight = Math.min(window.innerHeight / 2, upward ? above : below) + 'px';
   }
   function placeOpenMenu() {
-    var open = root.querySelector('.climate-disclosure[open]');
+    var open = root.querySelector('.climate-disclosure[open], .light-disclosure[open]');
     if (open) { placeMenu(open); }
   }
   root.addEventListener('click', function (event) {
     var node = event.target;
-    while (node && node !== root && !(node.classList && node.classList.contains('climate-disclosure'))) { node = node.parentElement; }
+    while (node && node !== root && !(node.classList && (node.classList.contains('climate-disclosure') || node.classList.contains('light-disclosure')))) {
+      node = node.parentElement;
+    }
     closeOthers(node);
     if (node && node !== root) { window.setTimeout(placeOpenMenu, 0); }
   }, false);
@@ -250,7 +354,7 @@
   window.addEventListener('scroll', placeOpenMenu, false);
   root.addEventListener('keydown', function (event) {
     if (event.keyCode !== 27) { return; }
-    var open = root.querySelector('.climate-disclosure[open]');
+    var open = root.querySelector('.climate-disclosure[open], .light-disclosure[open]');
     if (open) { closeOthers(null); open.querySelector('summary').focus(); }
   }, false);
   window.setInterval(tick, 1000);
