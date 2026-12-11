@@ -243,7 +243,7 @@ def handler(panel):
                 return
             path = target.path
             if path not in {"/login", "/logout", "/settings/add", "/settings/rename", "/settings/remove", "/control",
-                            "/layout", "/theme", "/palette", "/timezone", "/climate", "/light"}:
+                            "/layout", "/theme", "/palette", "/timezone", "/climate", "/light", "/humidifier"}:
                 self.respond("Not found", 404, "text/plain")
                 return
             if not auth.password:
@@ -330,7 +330,7 @@ def handler(panel):
                     self.json_response({"theme": panel.selection.theme})
                 return
             entity_id, label = data.get("id", ""), data.get("label", "").strip()
-            if path in {"/control", "/climate", "/light"}:
+            if path in {"/control", "/climate", "/light", "/humidifier"}:
                 ajax = self.headers.get("Accept") == "application/json"
                 action = data.get("action", "")
                 script = path == "/control" and action == "run" and entity_id.startswith("script.")
@@ -338,6 +338,8 @@ def handler(panel):
                 try:
                     if path == "/climate":
                         sent = panel.confirm_climate(entity_id, action, data.get("value", ""))
+                    elif path == "/humidifier":
+                        sent = panel.confirm_humidifier(entity_id, action, data.get("value", ""))
                     elif light:
                         sent = panel.confirm_light(entity_id, action, data.get("value", ""))
                     else:

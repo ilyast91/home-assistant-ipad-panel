@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from auth import MIN_PASSWORD, choose_password
 from climate import command as climate_command, confirmed as climate_confirmed, describe as describe_climate
+from humidity import command as humidifier_command, confirmed as humidifier_confirmed, describe as describe_humidifier
 from lighting import command as light_command, describe as describe_light
 from selection import ENTITY_ID, Entity, Selection, checked_zone, parse_entities
 from web import UPSTREAM_ERRORS, handler, render  # Re-exported for tests.
@@ -28,6 +29,7 @@ DEMO = [
 DEMO_WEATHER = {"id": "weather.demo", "condition": "Sunny", "value": "4", "unit": "°C"}
 DEMO_SCRIPT = "script.demo_routine"
 DEMO_LIGHT = "light.demo_color"
+DEMO_HUMIDIFIER = "humidifier.demo_room"
 CONTROL_ACTIONS = {"light": {"turn_on", "turn_off"}, "switch": {"turn_on", "turn_off"}, "script": {"run"}}
 CONTROL_WAIT = (0, .25, .5, 1)
 WEATHER_LABELS = {"partlycloudy": "Partly cloudy", "clear-night": "Clear night", "snowy-rainy": "Sleet",
@@ -112,6 +114,7 @@ class Snapshot:
     weather: dict | None = None
     climates: dict = field(default_factory=dict)
     lights: dict = field(default_factory=dict)
+    humidifiers: dict = field(default_factory=dict)
 
 
 class Panel:
@@ -127,6 +130,8 @@ class Panel:
         self.demo_states.update({"sensor.demo_outside": ("4", "°C"),
                                  "weather.demo": (DEMO_WEATHER["value"], DEMO_WEATHER["unit"])})
         self.demo_script_until = 0
+        self.demo_humidifier = {"state": "off", "attributes": {"current_humidity": 42, "humidity": 50,
+                                "min_humidity": 30, "max_humidity": 70, "available_modes": ["auto", "sleep"], "mode": "auto"}}
         self.demo_light = {"state": "on", "attributes": {"supported_color_modes": ["rgb"],
                            "brightness": 255, "rgb_color": [255, 166, 87]}}
         self.demo_climate = {"state": "heat", "attributes": {"current_temperature": 20.5, "temperature": 22,
@@ -216,7 +221,7 @@ class Panel:
         if self.settings.demo:
             return {**{entity.id: entity.label for entity, _ in DEMO}, "weather.demo": "Demo weather",
                     "sensor.demo_outside": "Outdoor temperature", "climate.demo_hall": "Hall thermostat",
-                    DEMO_SCRIPT: "Demo routine", DEMO_LIGHT: "Demo color light"}
+                    DEMO_SCRIPT: "Demo routine", DEMO_LIGHT: "Demo color light", DEMO_HUMIDIFIER: "Demo humidifier"}
         states = self.all_states()
         entities = {}
         for item in states:
@@ -359,6 +364,60 @@ class Panel:
                 self.revision += 1
             self.changed.set()
 
+    def humidifier_state(self, entity_id):
+        if self.settings.demo:
+            data = self.demo_humidifier if entity_id == DEMO_HUMIDIFIER else {"state": "unavailable"}
+        else:
+            data = self.read_state(entity_id)
+        return describe_humidifier(data)
+
+    def confirm_humidifier(self, entity_id, action, value):
+        if not entity_id.startswith("humidifier."):
+            return False
+        with self.lock:
+            snapshot = self.snapshot
+            if (not any(e.id == entity_id for e in self.entities) or snapshot.stale or not snapshot.updated_at
+                    or (datetime.now(timezone.utc) - snapshot.updated_at).total_seconds() > self.settings.refresh_seconds * 2 + 5):
+                return False
+            requested = humidifier_command(snapshot.humidifiers.get(entity_id), action, value)
+            if requested is None:
+                return False
+            if entity_id in self.pending:
+                raise TimeoutError("This widget already has a command in progress.")
+            self.pending.add(entity_id)
+            self.revision += 1
+        service, payload = requested
+        try:
+            if self.settings.demo:
+                if payload:
+                    self.demo_humidifier["attributes"].update(payload)
+                else:
+                    self.demo_humidifier["state"] = service.removeprefix("turn_")
+                state = self.humidifier_state(entity_id)
+            else:
+                with self.selection.lock:
+                    if not any(e.id == entity_id for e in self.selection.entities):
+                        return False
+                    self.request(f"/services/humidifier/{service}", {"entity_id": entity_id, **payload})
+                for delay in CONTROL_WAIT:
+                    if delay:
+                        sleep(delay)
+                    state = self.humidifier_state(entity_id)
+                    if humidifier_confirmed(state, service, payload):
+                        break
+                else:
+                    raise TimeoutError("Home Assistant did not confirm the humidifier command.")
+            with self.lock:
+                self.snapshot = replace(self.snapshot, humidifiers={**self.snapshot.humidifiers, entity_id: state}, values=tuple(
+                    (state["power"], "") if entity.id == entity_id else previous
+                    for entity, previous in zip(self.snapshot.entities, self.snapshot.values)))
+            return True
+        finally:
+            with self.lock:
+                self.pending.remove(entity_id)
+                self.revision += 1
+            self.changed.set()
+
     def light_state(self, entity_id):
         if self.settings.demo:
             data = self.demo_light if entity_id == DEMO_LIGHT else {"state": self.demo_states.get(entity_id, ("unavailable", ""))[0]}
@@ -484,12 +543,15 @@ class Panel:
                 return
             revision = self.revision
         try:
-            climate_states, lights = {}, {}
+            climate_states, lights, humidifiers = {}, {}, {}
             values = []
             for entity in entities:
                 if entity.id.startswith("light."):
                     lights[entity.id] = self.light_state(entity.id)
                     values.append((lights[entity.id]["power"], ""))
+                elif entity.id.startswith("humidifier."):
+                    humidifiers[entity.id] = self.humidifier_state(entity.id)
+                    values.append((humidifiers[entity.id]["power"], ""))
                 elif entity.id.startswith("climate."):
                     climate_states[entity.id] = self.demo_climate if self.settings.demo else self.read_state(entity.id)
                     values.append((climate_states[entity.id]["state"], ""))
@@ -519,7 +581,7 @@ class Panel:
             with self.lock:
                 if revision == self.revision:
                     self.snapshot = Snapshot(tuple(values), datetime.now(timezone.utc), entities=entities,
-                                             weather=weather, climates=climates, lights=lights)
+                                             weather=weather, climates=climates, lights=lights, humidifiers=humidifiers)
 
     def run(self, stop):
         while not stop.is_set():

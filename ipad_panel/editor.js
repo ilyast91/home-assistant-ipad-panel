@@ -192,7 +192,7 @@
     var existing = find(item.id), widget = get('preview'), heading = document.createElement('strong');
     var domain = item.id.split('.')[0], detail = document.createElement('p');
     heading.className = 'tile-label'; heading.textContent = item.label;
-    var previews = { light: 'On / Off', switch: 'On / Off', script: 'Run / status', climate: 'Temperature / mode', weather: 'Weather' };
+    var previews = { light: 'On / Off', switch: 'On / Off', script: 'Run / status', climate: 'Temperature / mode', humidifier: 'Humidity / mode', weather: 'Weather' };
     detail.className = 'tile-value';
     detail.textContent = Object.prototype.hasOwnProperty.call(previews, domain) ? previews[domain] : 'Sensor reading';
     widget.textContent = ''; widget.appendChild(heading); widget.appendChild(detail);

@@ -20,6 +20,7 @@ ICONS = {
     'light': 'M8 15c0-2-3-3-3-7a7 7 0 0 1 14 0c0 4-3 5-3 7 M9 18h6 M10 21h4',
     'switch': 'M9 3v5 M15 3v5 M7 8h10v3a5 5 0 0 1-5 5v5 M17 11a5 5 0 0 1-5 5',
     'script': 'M8 5l12 7-12 7z',
+    'humidifier': 'M12 3c-3 5-7 9-7 13a7 7 0 0 0 14 0c0-4-4-8-7-13z',
     'temperature': 'M10 14V6a2 2 0 0 1 4 0v8a4 4 0 1 1-4 0z M12 11v6',
     'binary_sensor': 'M5 21h14 M7 21V3h10v18 M14 12h.1',
     'sensor': 'M3 12h4l3-7 4 14 3-7h4',
@@ -47,8 +48,12 @@ def fields(csrf, entity_id=None):
 
 def navigation(csrf, settings=False):
     path, label = ('/', 'Dashboard') if settings else ('/edit', 'Settings')
-    return (f'<nav><a href="{path}">{label}</a><form method="post" action="/logout">'
-            f'{fields(csrf)}<button type="submit">Sign out</button></form></nav>')
+    links = (f'<a href="{path}">{label}</a><form method="post" action="/logout">'
+             f'{fields(csrf)}<button type="submit">Sign out</button></form>')
+    if settings:
+        return f'<nav>{links}</nav>'
+    return ('<nav class="panel-nav"><details id="panel-menu"><summary aria-label="Panel menu">⋯</summary>'
+            f'<div class="panel-menu-links">{links}</div></details></nav>')
 
 
 def dashboard_data(settings, snapshot, now, weather_id, zone=None, zone_label=None):
@@ -61,7 +66,7 @@ def dashboard_data(settings, snapshot, now, weather_id, zone=None, zone_label=No
         weather = {'id': weather_id, 'condition': 'Unavailable', 'value': '—', 'unit': ''}
     return {
         'values': {e.id: value for e, value in zip(snapshot.entities, snapshot.values)},
-        'climates': snapshot.climates, 'lights': snapshot.lights,
+        'climates': snapshot.climates, 'lights': snapshot.lights, 'humidifiers': snapshot.humidifiers,
         'clock': local.strftime('%H:%M'), 'date': local.strftime('%A, %d %B'),
         'clockEpoch': int(local.replace(tzinfo=ZoneInfo('UTC')).timestamp() * 1000),
         'updated': updated.astimezone(zone).strftime('%Y-%m-%d %H:%M:%S') if updated else '—',
@@ -190,6 +195,41 @@ def light_adjustments(entity_id, state, active, csrf):
     return contents + '<span class="feedback light-feedback" role="status"></span></div></details>'
 
 
+def humidifier_tile(entity, state, stale, csrf, heading):
+    state = state or {}
+    power, current, target = (state.get(key) for key in ('power', 'current', 'target'))
+    active = not stale and power in {'on', 'off'}
+    on = power == 'on'
+    low, high = state.get('min', 0), state.get('max', 100)
+    modes = state.get('modes', [])
+    value = min(high, max(low, round(target))) if target is not None else ''
+    contents = (f'{heading}<div class="humidifier-readings" role="status">'
+                f'<span class="humidifier-power">{("On" if on else "Off") if active else "Unavailable"}</span> '
+                f'<span class="humidifier-current">{"—" if current is None else f"{current:g}%"}</span> '
+                f'<span class="humidifier-target">{f"Target {target:g}%" if target is not None else ""}</span></div>')
+    if csrf:
+        fields_html = fields(csrf, entity.id)
+        contents += (f'<form class="humidifier-form" method="post" action="/humidifier">{fields_html}'
+                     f'<button type="submit" class="humidifier-toggle" name="action" value="{"turn_off" if on else "turn_on"}" '
+                     f'aria-label="{escape(entity.label)} power" aria-pressed="{str(on).lower()}"{"" if active else " disabled"}>Power</button></form>')
+        contents += (f'<details class="humidifier-disclosure"{"" if state.get("canSet") or modes else " hidden"}>'
+                     '<summary>Adjust</summary><div class="humidifier-options">')
+        for action, supported, label, input_html in (
+            ('humidity', state.get('canSet'), 'Target humidity (%)',
+             f'<input name="value" type="number" min="{low}" max="{high}" step="1" value="{value}" required'
+             f'{"" if active and state.get("canSet") else " disabled"}>'),
+            ('mode', modes, 'Mode', '<select name="value"' + ('' if active and modes else ' disabled') + '>'
+             + ''.join(f'<option value="{escape(mode)}"{" selected" if mode == state.get("mode") else ""}>'
+                       f'{escape(mode)}</option>' for mode in modes) + '</select>'),
+        ):
+            contents += (f'<form class="humidifier-form" data-action="{action}" method="post" action="/humidifier"'
+                         f'{"" if supported else " hidden"}>{fields_html}<input type="hidden" name="action" value="{action}">'
+                         f'<label>{label}{input_html}</label><button type="submit"{"" if active and supported else " disabled"}>Apply</button></form>')
+        contents += ('<span class="feedback humidifier-feedback" role="status"></span></div></details>'
+                     '<span class="feedback humidifier-power-feedback" role="status"></span>')
+    return f'<div class="tile humidifier-tile" data-active="{"yes" if active else "no"}">{contents}</div>'
+
+
 def render(settings, snapshot, now, entities, csrf='', notice='', theme='dark', weather_id=None, status=None, palette=DEFAULT_PALETTE):
     status = status or dashboard_data(settings, snapshot, now, ('weather.demo' if settings.demo else '') if weather_id is None else weather_id)
     parts, narrow_positions, row_count, narrow_row_count, narrow_occupied = [], [], 0, 0, set()
@@ -203,6 +243,8 @@ def render(settings, snapshot, now, entities, csrf='', notice='', theme='dark', 
         light = status['lights'].get(entity.id, {}) if domain == 'light' else {}
         if domain == 'climate':
             inner = climate_tile(entity, status['climates'].get(entity.id), status['stale'], csrf, label_html)
+        elif domain == 'humidifier':
+            inner = humidifier_tile(entity, status['humidifiers'].get(entity.id), status['stale'], csrf, label_html)
         elif entity.variant == 'light_rgb':
             inner = light_tile(entity, light, status['stale'], csrf, label_html)
         elif domain == 'script':
@@ -311,7 +353,7 @@ def editor_page(panel, csrf):
             '<form id="device-search" class="search"><label>Find by name or entity ID<input name="q" maxlength="100" placeholder="Living room, sensor…"></label>'
             '<label>Type<select name="type"><option value="all">All</option><option value="light">Lights</option>'
             '<option value="switch">Switches</option><option value="script">Scripts</option><option value="climate">Climate</option>'
-            '<option value="sensor">Sensors</option><option value="weather">Weather</option></select></label>'
+            '<option value="humidifier">Humidifiers</option><option value="sensor">Sensors</option><option value="weather">Weather</option></select></label>'
             '<button type="submit">Search</button></form><div class="editor-columns"><section><p id="search-note" role="status" class="hint" tabindex="-1"></p>'
             '<ul id="results" class="results"></ul><div id="pages" class="toolbar"></div></section>'
             '<section class="inspector"><h2>Preview</h2><div id="preview" class="tile"><span class="hint">Choose a result to preview it.</span></div>'

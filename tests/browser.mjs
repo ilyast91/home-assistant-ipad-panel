@@ -72,6 +72,14 @@ try {
   await js('var realNow = Date.now; Date.now = function () { return realNow() + 61000; }');
   await wait(`document.getElementById('clock').textContent !== ${JSON.stringify(clock)}`);
   await js('Date.now = realNow');
+  assert.equal(await js(`document.getElementById('panel-menu').open`), false);
+  await command('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 100, y: 20 }] });
+  await command('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 100, y: 95 }] });
+  await command('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await wait(`document.getElementById('panel-menu').open`);
+  await wait(`!document.getElementById('panel-menu').open`, 70);
+  await js(`document.querySelector('#panel-menu summary').click()`);
+  await wait(`document.getElementById('panel-menu').open`);
   await js(`document.querySelector('a[href="/edit"]').click()`);
   await wait('document.querySelector("#board [data-widget]")');
   await wait('document.getElementById("zone-choice").options.length > 0');
@@ -152,7 +160,11 @@ try {
   await wait(`Array.prototype.some.call(document.querySelectorAll('#results button'), function (button) { return /Demo color light/.test(button.textContent); })`);
   await js(`Array.prototype.find.call(document.querySelectorAll('#results button'), function (button) {
       return /Demo color light/.test(button.textContent);
-    }).click(); document.getElementById('add-widget').click(); document.getElementById('save-layout').click()`);
+    }).click(); document.getElementById('add-widget').click();
+    var type = document.querySelector('#device-search select'); type.value = 'humidifier'; type.dispatchEvent(new Event('change'));`);
+  await wait(`document.querySelector('#results button') && /Demo humidifier/.test(document.querySelector('#results').textContent)`);
+  await js(`document.querySelector('#results button').click(); document.getElementById('add-widget').click();
+    document.getElementById('save-layout').click()`);
   await wait(`document.querySelector('#dashboard [data-id="sensor.demo_outside"]')`);
   assert.equal(await js('document.documentElement.getAttribute("data-theme")'), 'light');
   assert.equal(await js('document.documentElement.getAttribute("data-palette")'), 'ocean');
@@ -248,6 +260,20 @@ try {
   assert.equal(await js(`range.value`), '37');
   await js(`lamp.querySelector('summary').click()`);
   await wait(`!lamp.querySelector('.light-disclosure').open`);
+  await js(`var humidifier = document.querySelector('.humidifier-tile')`);
+  await wait(`humidifier.querySelector('.humidifier-toggle:not(:disabled)')`);
+  assert.equal(await js(`humidifier.querySelector('.humidifier-current').textContent`), '42%');
+  await js(`humidifier.querySelector('.humidifier-toggle').click()`);
+  await wait(`humidifier.querySelector('.humidifier-power').textContent === 'On'`);
+  await js(`var humidityMenu = humidifier.querySelector('summary'); humidityMenu.scrollIntoView(); humidityMenu.click()`);
+  await wait(`humidifier.querySelector('details').open`);
+  await js(`var target = humidifier.querySelector('input[type=number]'); target.value = '60';
+    target.dispatchEvent(new Event('input', { bubbles: true })); target.form.querySelector('button').click()`);
+  await wait(`humidifier.querySelector('.humidifier-target').textContent === 'Target 60%'`);
+  await js(`var mode = humidifier.querySelector('select'); mode.value = 'sleep';
+    mode.dispatchEvent(new Event('change', { bubbles: true })); mode.form.querySelector('button').click()`);
+  await wait(`humidifier.querySelector('.humidifier-feedback').textContent === 'State confirmed' && mode.value === 'sleep'`);
+  await js(`humidityMenu.click()`);
   const palettes = ['sage', 'graphite', 'ocean', 'teal', 'indigo', 'lavender', 'amber', 'terracotta'];
   for (const theme of ['dark', 'light']) {
     const backgrounds = new Set();
@@ -310,7 +336,8 @@ try {
   assert.equal(await js(`document.querySelector('.script-status').textContent`), 'Unavailable');
   assert.equal(await js(`document.querySelector('[data-id="light.demo_color"] .control').disabled`), true);
   assert.equal(await js(`Array.prototype.every.call(document.querySelectorAll('.light-form button, .light-form input[name=value]'), function (input) { return input.disabled; })`), true);
-  console.log('Browser smoke passed: light, RGB light, climate and script controls (including outage), clock, weather, themes, grid, focus, draft protection, catalogue and time zone.');
+  assert.equal(await js(`document.querySelector('.humidifier-toggle').disabled`), true);
+  console.log('Browser smoke passed: hidden menu, light, RGB light, climate, humidifier and script controls (including outage), clock, weather, themes, grid, focus, draft protection, catalogue and time zone.');
 } finally {
   if (socket) { socket.close(); }
   chrome.kill();

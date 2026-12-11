@@ -2,6 +2,41 @@
   'use strict';
   var root = document.getElementById('dashboard');
   if (!root || !window.XMLHttpRequest) { return; }
+  function setupMenu(menu) {
+    if (!menu) { return; }
+    var trigger = menu.querySelector('summary'), menuTimer, swipe;
+    function closeMenu() {
+      var moveFocus = menu.contains(document.activeElement) && document.activeElement !== trigger;
+      menu.removeAttribute('open');
+      if (moveFocus) { trigger.focus(); }
+    }
+    function hideLater() {
+      window.clearTimeout(menuTimer);
+      menuTimer = window.setTimeout(closeMenu, 5000);
+    }
+    trigger.addEventListener('click', hideLater, false);
+    menu.addEventListener('focusin', hideLater, false);
+    document.addEventListener('click', function (event) {
+      if (!menu.contains(event.target) && menu.hasAttribute('open')) { closeMenu(); }
+    }, false);
+    document.addEventListener('keydown', function (event) {
+      if (event.keyCode === 27 && menu.hasAttribute('open')) { closeMenu(); }
+    }, false);
+    document.addEventListener('touchstart', function (event) {
+      var touch = event.touches[0];
+      swipe = event.touches.length === 1 && touch.clientY <= 44 ? touch : null;
+    }, false);
+    document.addEventListener('touchend', function (event) {
+      var touch = event.changedTouches[0];
+      if (swipe && touch && touch.clientY - swipe.clientY >= 45 && Math.abs(touch.clientX - swipe.clientX) < 60) {
+        menu.setAttribute('open', '');
+        hideLater();
+      }
+      swipe = null;
+    }, false);
+    document.addEventListener('touchcancel', function () { swipe = null; }, false);
+  }
+  setupMenu(document.getElementById('panel-menu'));
   var slots = root.querySelectorAll('[data-id]'), pending = {}, serial = 0, applied = 0;
   var interval = Number(root.getAttribute('data-interval')) * 1000;
   var clockEpoch = Number(root.getAttribute('data-clock')), syncedAt = Date.now(), connected = true;
@@ -125,6 +160,60 @@
     tile.setAttribute('data-light-active', active ? 'yes' : 'no');
     lightAvailability(tile, active);
   }
+  function humidifierAvailability(tile, active) {
+    var controls = tile.querySelectorAll('button, input[name=value], select');
+    for (var i = 0; i < controls.length; i += 1) {
+      controls[i].disabled = !active || controls[i].form.hidden;
+    }
+  }
+  function updateHumidifier(tile, state, stale) {
+    state = state || {};
+    var active = connected && !stale && (state.power === 'on' || state.power === 'off');
+    var on = state.power === 'on', toggle = tile.querySelector('.humidifier-toggle');
+    var readings = {
+      power: active ? (on ? 'On' : 'Off') : 'Unavailable',
+      current: state.current == null ? '—' : state.current + '%',
+      target: state.target == null ? '' : 'Target ' + state.target + '%'
+    };
+    for (var key in readings) {
+      if (Object.prototype.hasOwnProperty.call(readings, key)) {
+        var label = tile.querySelector('.humidifier-' + key);
+        if (label.textContent !== readings[key]) { label.textContent = readings[key]; }
+      }
+    }
+    if (!toggle) { return; }
+    if (state.power) {
+      toggle.value = on ? 'turn_off' : 'turn_on';
+      toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var modes = state.modes || [], disclosure = tile.querySelector('.humidifier-disclosure');
+      var target = tile.querySelector('[data-action=humidity]'), input = target.elements.value;
+      var mode = tile.querySelector('[data-action=mode]'), select = mode.elements.value;
+      disclosure.hidden = !state.canSet && !modes.length;
+      if (disclosure.hidden) { disclosure.removeAttribute('open'); }
+      target.hidden = !state.canSet;
+      input.min = state.min; input.max = state.max;
+      if (!input.hasAttribute('data-edited') && document.activeElement !== input) {
+        input.value = state.target == null ? '' : Math.min(state.max, Math.max(state.min, Math.round(state.target)));
+      }
+      mode.hidden = !modes.length;
+      var signature = JSON.stringify(modes);
+      if (select.getAttribute('data-modes') !== signature) {
+        var picked = select.value;
+        select.textContent = '';
+        for (var i = 0; i < modes.length; i += 1) {
+          var option = document.createElement('option');
+          option.value = option.textContent = modes[i];
+          select.appendChild(option);
+        }
+        if (modes.indexOf(picked) !== -1) { select.value = picked; }
+        else { select.removeAttribute('data-edited'); }
+        select.setAttribute('data-modes', signature);
+      }
+      if (!select.hasAttribute('data-edited') && document.activeElement !== select && state.mode) { select.value = state.mode; }
+    }
+    tile.setAttribute('data-active', active ? 'yes' : 'no');
+    humidifierAvailability(tile, active);
+  }
   function apply(data, version, only) {
     var i, slot, id, value, button, flag, unit, status, state;
     if ((!only && version < applied) || !data.values) { return; }
@@ -153,10 +242,12 @@
       value = data.values[id] || ['—', ''];
       button = slot.querySelector('button.control');
       status = slot.querySelector('.script-status');
-      var light = slot.querySelector('.light-tile');
+      var light = slot.querySelector('.light-tile'), humidifier = slot.querySelector('.humidifier-tile');
       if (light) { updateLight(light, (data.lights || {})[id], data.stale); }
       if (slot.querySelector('.climate')) {
         updateClimate(slot, (data.climates || {})[id], data.stale);
+      } else if (humidifier) {
+        updateHumidifier(humidifier, (data.humidifiers || {})[id], data.stale);
       } else if (status) {
         state = 'Unavailable';
         if (connected && !data.stale) {
@@ -201,6 +292,8 @@
         }
         var lights = root.querySelectorAll('.light-tile');
         for (i = 0; i < lights.length; i += 1) { updateLight(lights[i], null, true); }
+        var humidifiers = root.querySelectorAll('.humidifier-tile');
+        for (i = 0; i < humidifiers.length; i += 1) { updateHumidifier(humidifiers[i], null, true); }
       }
       window.setTimeout(poll, connected ? interval : Math.min(interval, 5000));
     });
@@ -324,6 +417,44 @@
       input.setAttribute('data-edited', '');
     }, false);
   }
+  function humidifierControl(event) {
+    event.preventDefault();
+    var form = this, tile = form.parentElement, id = form.elements.id.value;
+    while (tile && !tile.classList.contains('humidifier-tile')) { tile = tile.parentElement; }
+    var button = form.querySelector('button'), input = form.elements.value;
+    if (!tile || button.disabled || pending[id]) { return; }
+    var action = input ? form.elements.action.value : button.value;
+    var feedback = tile.querySelector(input ? '.humidifier-feedback' : '.humidifier-power-feedback');
+    var focused = document.activeElement === button || document.activeElement === input;
+    pending[id] = true;
+    humidifierAvailability(tile, false);
+    tile.setAttribute('aria-busy', 'true');
+    feedback.classList.remove('error'); feedback.textContent = 'Working…';
+    request('POST', '/humidifier', 'csrf=' + encodeURIComponent(form.elements.csrf.value) +
+      '&id=' + encodeURIComponent(id) + '&action=' + encodeURIComponent(action) +
+      '&value=' + encodeURIComponent(input ? input.value : ''), function (code, result) {
+      delete pending[id]; tile.removeAttribute('aria-busy');
+      applied = ++serial;
+      if (code === 200) {
+        if (input) { input.removeAttribute('data-edited'); }
+        apply(result, applied, id);
+      } else {
+        humidifierAvailability(tile, connected && tile.getAttribute('data-active') === 'yes');
+        feedback.classList.add('error');
+      }
+      feedback.textContent = code === 200 ? 'State confirmed' : (result.error || 'Could not update the humidifier.');
+      if (focused && document.activeElement === document.body && !button.disabled) { button.focus(); }
+    });
+  }
+  function humidifierInput(event) {
+    if (event.target.name === 'value') { event.target.setAttribute('data-edited', ''); }
+  }
+  var humidifierForms = root.querySelectorAll('.humidifier-form');
+  for (i = 0; i < humidifierForms.length; i += 1) {
+    humidifierForms[i].addEventListener('submit', humidifierControl, false);
+    humidifierForms[i].addEventListener('input', humidifierInput, false);
+    humidifierForms[i].addEventListener('change', humidifierInput, false);
+  }
   var forms = root.querySelectorAll('.control-form');
   for (var j = 0; j < forms.length; j += 1) { forms[j].addEventListener('submit', control, false); }
   var climates = root.querySelectorAll('.climate-form');
@@ -333,15 +464,17 @@
       if (event.target.name === 'value') { this._picked = event.target; }
     }, false);
   }
-  var disclosures = root.querySelectorAll('.climate-disclosure, .light-disclosure');
+  var disclosureSelector = '.climate-disclosure, .light-disclosure, .humidifier-disclosure';
+  var openDisclosureSelector = '.climate-disclosure[open], .light-disclosure[open], .humidifier-disclosure[open]';
+  var disclosures = root.querySelectorAll(disclosureSelector);
   function closeOthers(keep) {
     for (var i = 0; i < disclosures.length; i += 1) {
       if (disclosures[i] !== keep) { disclosures[i].removeAttribute('open'); }
     }
   }
   function placeMenu(disclosure) {
-    var menu = disclosure.querySelector('.climate-options, .light-options');
-    var anchor = disclosure.classList.contains('light-disclosure') ? disclosure.parentElement : disclosure.querySelector('summary');
+    var menu = disclosure.querySelector('.climate-options, .light-options, .humidifier-options');
+    var anchor = disclosure.classList.contains('climate-disclosure') ? disclosure.querySelector('summary') : disclosure.parentElement;
     var box = anchor.getBoundingClientRect();
     var above = Math.max(0, box.top - 8), below = Math.max(0, window.innerHeight - box.bottom - 8);
     var height = Math.min(menu.scrollHeight + 2, window.innerHeight / 2);
@@ -351,14 +484,12 @@
     menu.style.maxHeight = Math.min(window.innerHeight / 2, upward ? above : below) + 'px';
   }
   function placeOpenMenu() {
-    var open = root.querySelector('.climate-disclosure[open], .light-disclosure[open]');
+    var open = root.querySelector(openDisclosureSelector);
     if (open) { placeMenu(open); }
   }
   root.addEventListener('click', function (event) {
     var node = event.target;
-    while (node && node !== root && !(node.classList && (node.classList.contains('climate-disclosure') || node.classList.contains('light-disclosure')))) {
-      node = node.parentElement;
-    }
+    while (node && node !== root && Array.prototype.indexOf.call(disclosures, node) === -1) { node = node.parentElement; }
     closeOthers(node);
     if (node && node !== root) { window.setTimeout(placeOpenMenu, 0); }
   }, false);
@@ -366,7 +497,7 @@
   window.addEventListener('scroll', placeOpenMenu, false);
   root.addEventListener('keydown', function (event) {
     if (event.keyCode !== 27) { return; }
-    var open = root.querySelector('.climate-disclosure[open], .light-disclosure[open]');
+    var open = root.querySelector(openDisclosureSelector);
     if (open) { closeOthers(null); open.querySelector('summary').focus(); }
   }, false);
   window.setInterval(tick, 1000);

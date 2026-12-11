@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.10
+
+- Hide dashboard navigation by default; open it with the corner button or a downward swipe and let it close automatically.
+- Add humidifier and dehumidifier cards with power, humidity readings, target humidity and supported modes.
+
 ## 0.3.9
 
 - Keep color and brightness controls above the power tile so they stay visible and tappable.

@@ -17,6 +17,14 @@ label input, label select { display: block; width: 100%; margin-top: 4px; }
 nav { margin-bottom: 20px; text-align: right; }
 nav a { display: inline-block; min-height: 44px; padding: 10px; }
 nav form, .entry form { display: inline-block; }
+.panel-nav { position: fixed; top: 0; right: 0; z-index: 20; margin: 0; }
+#panel-menu > summary { display: block; min-width: 44px; padding: 8px; text-align: center; opacity: .5; }
+#panel-menu > summary::-webkit-details-marker { display: none; }
+#panel-menu[open] > summary, #panel-menu > summary:focus { opacity: 1; }
+.panel-menu-links { position: absolute; top: 44px; right: 8px; width: 10rem; padding: 6px; border: 1px solid #53695d; border-radius: 12px; background: #192a21; }
+.panel-menu-links a, .panel-menu-links form, .panel-menu-links button { display: block; width: 100%; text-align: center; }
+[data-theme=light] .panel-menu-links { background: #f1f5ed; border-color: #7c9282; }
+.panel-nav + #dashboard { padding-top: 18px; }
 .entry { padding: 8px 0 12px; border-bottom: 1px solid #53695d; }
 .overview, .editor-header, .appearance { display: table; width: 100%; margin-bottom: 18px; }
 .overview > div, .editor-header > div, .appearance > * { display: table-cell; vertical-align: middle; }
@@ -78,16 +86,27 @@ nav form, .entry form { display: inline-block; }
 .light-disclosure { display: inline-block; vertical-align: top; }
 .light-disclosure summary { padding-top: 11px; border: 1px solid #53695d; border-radius: 9px; }
 .light-tile .feedback { font-size: 11px; line-height: 1.2; }
-.light-options { position: absolute; z-index: 6; top: 100%; left: 0; width: 100%; max-height: 50vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px; border: 1px solid #657a6b; border-radius: 12px; background: #192a21; }
-.light-disclosure.opens-up .light-options { top: auto; bottom: 100%; }
-[data-theme=light] .light-options { background: #f1f5ed; border-color: #7c9282; }
+.light-options, .humidifier-options { position: absolute; z-index: 6; top: 100%; left: 0; width: 100%; max-height: 50vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px; border: 1px solid #657a6b; border-radius: 12px; background: #192a21; }
+.light-disclosure.opens-up .light-options, .humidifier-disclosure.opens-up .humidifier-options { top: auto; bottom: 100%; }
+[data-theme=light] .light-options, [data-theme=light] .humidifier-options { background: #f1f5ed; border-color: #7c9282; }
 [data-theme=light] .light-disclosure summary { border-color: #7c9282; }
 .light-options form + form { margin-top: 12px; }
 .light-options label { margin: 0 0 4px; }
 .light-options input[type=range] { padding: 0; }
 .light-presets button { width: 44px; padding: 0; margin-bottom: 4px; }
 .light-presets .light-swatch { width: 24px; height: 24px; margin: 0; vertical-align: middle; }
-.light-tile [hidden] { display: none; }
+.light-tile [hidden], .humidifier-tile [hidden] { display: none; }
+.humidifier-readings { margin: 4px 0 7px; font-size: 13px; }
+.humidifier-current { font-size: 16px; font-weight: bold; }
+.humidifier-target { display: block; }
+.humidifier-tile > form, .humidifier-disclosure { display: inline-block; vertical-align: top; }
+.humidifier-tile > form { margin-right: 4px; }
+.humidifier-toggle, .humidifier-disclosure summary { min-width: 44px; padding: 8px; font-size: 13px; }
+.humidifier-disclosure summary { padding-top: 11px; border: 1px solid #53695d; border-radius: 9px; }
+.humidifier-options label { margin: 0 0 4px; }
+.humidifier-options form + form { margin-top: 10px; }
+.humidifier-tile .feedback { font-size: 11px; line-height: 1.2; }
+[data-theme=light] .humidifier-disclosure summary { border-color: #7c9282; }
 .climate { padding: 9px 10px; }
 .climate-overview { margin: 4px 0 2px; }
 .climate-reading { min-height: 44px; margin: 0; padding-right: 50%; line-height: 26px; }
