@@ -288,13 +288,20 @@ class Panel:
                 for delay in CONTROL_WAIT:
                     if delay:
                         sleep(delay)
-                    value = self.get_state(Entity(entity_id, entity_id))
+                    if domain == "light":
+                        light = self.light_state(entity_id)
+                        value = (light["power"], "")
+                    else:
+                        value = self.get_state(Entity(entity_id, entity_id))
                     if value[0] == target:
                         break
                 else:
                     raise TimeoutError("Home Assistant did not confirm the new state.")
+            if self.settings.demo and domain == "light":
+                light = self.light_state(entity_id)
             with self.lock:
-                self.snapshot = replace(self.snapshot, values=tuple(
+                lights = {**self.snapshot.lights, entity_id: light} if domain == "light" else self.snapshot.lights
+                self.snapshot = replace(self.snapshot, lights=lights, values=tuple(
                     value if entity.id == entity_id else previous
                     for entity, previous in zip(self.snapshot.entities, self.snapshot.values)))
             return True
@@ -360,10 +367,11 @@ class Panel:
         return describe_light(data)
 
     def confirm_light(self, entity_id, action, value):
+        if not entity_id.startswith("light."):
+            return False
         with self.lock:
             snapshot = self.snapshot
-            if (not any(e.id == entity_id and e.variant == "light_rgb" for e in self.entities)
-                    or snapshot.stale or not snapshot.updated_at
+            if (not any(e.id == entity_id for e in self.entities) or snapshot.stale or not snapshot.updated_at
                     or (datetime.now(timezone.utc) - snapshot.updated_at).total_seconds() > self.settings.refresh_seconds * 2 + 5):
                 return False
             requested = light_command(snapshot.lights.get(entity_id), action, value)
@@ -387,7 +395,7 @@ class Panel:
                 state = self.light_state(entity_id)
             else:
                 with self.selection.lock:
-                    if not any(e.id == entity_id and e.variant == "light_rgb" for e in self.selection.entities):
+                    if not any(e.id == entity_id for e in self.selection.entities):
                         return False
                     self.request(f"/services/light/{service}", {"entity_id": entity_id, **payload})
                 if payload:
@@ -479,7 +487,7 @@ class Panel:
             climate_states, lights = {}, {}
             values = []
             for entity in entities:
-                if entity.variant == "light_rgb":
+                if entity.id.startswith("light."):
                     lights[entity.id] = self.light_state(entity.id)
                     values.append((lights[entity.id]["power"], ""))
                 elif entity.id.startswith("climate."):
@@ -487,8 +495,6 @@ class Panel:
                     values.append((climate_states[entity.id]["state"], ""))
                 elif self.settings.demo and entity.id == DEMO_SCRIPT:
                     values.append(("on" if monotonic() < self.demo_script_until else "off", ""))
-                elif self.settings.demo and entity.id == DEMO_LIGHT:
-                    values.append((self.demo_light["state"], ""))
                 else:
                     values.append(self.demo_states.get(entity.id, ("—", "")) if self.settings.demo else self.get_state(entity))
             try:

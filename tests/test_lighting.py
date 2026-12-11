@@ -13,6 +13,7 @@ from test_first_run import form_token
 from lighting import command, describe
 from panel import Panel, Settings, handler
 from selection import Selection, parse_entities
+from views import PANEL_VERSION
 
 
 class LightingTests(unittest.TestCase):
@@ -44,10 +45,15 @@ class LightingTests(unittest.TestCase):
                                                      'rgb_color': [1, 2, 256]}})
         self.assertIsNone(bad['brightness'])
         self.assertIsNone(bad['color'])
+        legacy = describe({'state': 'off', 'attributes': {'supported_features': 16}})
+        self.assertTrue(legacy['canColor'] and legacy['canDim'])
+        dimmer = describe({'state': 'off', 'attributes': {'supported_features': 1}})
+        self.assertTrue(dimmer['canDim'])
+        self.assertFalse(dimmer['canColor'])
 
     def test_forms_require_auth_and_send_only_supported_commands(self):
         rgb, simple = 'light.color', 'light.simple'
-        widgets = [{'id': rgb, 'variant': 'light_rgb'}, {'id': simple}]
+        widgets = [{'id': rgb}, {'id': simple}]
         panel = Panel(Settings.from_options({'demo': False, 'timezone': 'UTC', 'entities': widgets},
                                             'http://ha/api', 'token', password='light-test-only'))
         panel.selection.save(widgets, '')
@@ -74,6 +80,10 @@ class LightingTests(unittest.TestCase):
             proof = form_token(client, url)
             with post(client, url + '/login', {'csrf': proof, 'password': 'light-test-only'}) as reply:
                 html = reply.read().decode()
+            self.assertEqual(panel.entities[0].variant, 'default')
+            self.assertIn(f'id="panel-version">iPad Panel v{PANEL_VERSION}', html)
+            self.assertIn('<summary aria-label="Color &amp; brightness">Color / dim</summary>', html)
+            self.assertIn('class="light-disclosure" hidden', html)
             self.assertIn('type="range" name="value"', html)
             self.assertIn('type="text" name="value"', html)
             self.assertNotIn('type="color"', html)
@@ -86,7 +96,7 @@ class LightingTests(unittest.TestCase):
             api.assert_not_called()
             form['csrf'] = csrf
             with post(client, url + '/light', form) as reply:
-                self.assertIn(b'background:#679ef1', reply.read())
+                self.assertIn(b'value="#679ef1"', reply.read())
             api.assert_any_call('/services/light/turn_on', {'entity_id': rgb, 'rgb_color': [102, 153, 238]})
             with post(client, url + '/light', {**form, 'action': 'brightness', 'value': '50'}) as reply:
                 self.assertIn(b'51%', reply.read())

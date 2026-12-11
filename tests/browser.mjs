@@ -64,8 +64,9 @@ try {
   await wait('document.querySelector("#dashboard button[aria-pressed=true]")');
   assert.equal(await js('document.querySelector("#weather-value").textContent.trim()'), '4 °C');
   assert.notEqual(await js('document.querySelector("#last-update").textContent'), '—');
+  assert.match(await js('document.getElementById("panel-version").textContent'), /^iPad Panel v\d+\.\d+\.\d+$/);
   await js('document.querySelector("#dashboard button[aria-pressed=true]").click()');
-  await wait('document.querySelector(".feedback").textContent === "State confirmed"');
+  await wait('document.querySelector(".control-form .feedback").textContent === "State confirmed"');
   assert.equal(await js('document.querySelector("button.control").getAttribute("aria-pressed")'), 'false');
   const clock = await js('document.getElementById("clock").textContent');
   await js('var realNow = Date.now; Date.now = function () { return realNow() + 61000; }');
@@ -151,9 +152,7 @@ try {
   await wait(`Array.prototype.some.call(document.querySelectorAll('#results button'), function (button) { return /Demo color light/.test(button.textContent); })`);
   await js(`Array.prototype.find.call(document.querySelectorAll('#results button'), function (button) {
       return /Demo color light/.test(button.textContent);
-    }).click(); document.getElementById('add-widget').click();
-    var variant = document.getElementById('widget-variant'); variant.value = 'light_rgb'; variant.dispatchEvent(new Event('change'));
-    document.getElementById('save-layout').click()`);
+    }).click(); document.getElementById('add-widget').click(); document.getElementById('save-layout').click()`);
   await wait(`document.querySelector('#dashboard [data-id="sensor.demo_outside"]')`);
   assert.equal(await js('document.documentElement.getAttribute("data-theme")'), 'light');
   assert.equal(await js('document.documentElement.getAttribute("data-palette")'), 'ocean');
@@ -213,32 +212,34 @@ try {
     }())`);
     assert.deepEqual(sensor, {wrap: true, lines: true, aligned: true}, 'Bad sensor text layout at ' + width + 'px');
   }
-  await wait(`document.querySelector('.light-toggle:not(:disabled)')`);
-  assert.equal(await js(`document.querySelector('.light-level').textContent`), '100%');
-  await js(`document.querySelector('.light-toggle').click()`);
-  await wait(`document.querySelector('.light-power').textContent === 'Off'`);
-  assert.equal(await js(`document.querySelector('.light-level').textContent`), '0%');
-  await js(`document.querySelector('.light-disclosure summary').scrollIntoView(); document.querySelector('.light-disclosure summary').click()`);
-  await wait(`document.querySelector('.light-disclosure').open`);
+  await js(`var lamp = document.querySelector('[data-id="light.demo_color"]');`);
+  await wait(`lamp.querySelector('.control:not(:disabled)')`);
+  assert.equal(await js(`lamp.querySelector('.light-disclosure').hidden`), false);
+  assert.equal(await js(`document.querySelector('[data-id="light.demo_living"] .light-disclosure').hidden`), true);
+  await js(`lamp.querySelector('.control').click()`);
+  await wait(`lamp.querySelector('.tile-value').textContent === 'Off'`);
+  await js(`var summary = lamp.querySelector('summary'); summary.scrollIntoView(); summary.click()`);
+  await wait(`lamp.querySelector('.light-disclosure').open`);
   await wait(`(function () {
-    var menu = document.querySelector('.light-options').getBoundingClientRect();
+    var menu = lamp.querySelector('.light-options').getBoundingClientRect();
     return menu.top >= 0 && menu.bottom <= window.innerHeight && menu.left >= 0 && menu.right <= window.innerWidth;
   }())`);
-  await js(`var range = document.querySelector('.light-form input[type=range]'); range.value = '37'; range.dispatchEvent(new Event('input', { bubbles: true }))`);
-  assert.equal(await js(`document.querySelector('.light-draft').textContent`), '37%');
-  await js(`document.querySelector('.light-form[data-action=brightness] button').click()`);
-  await wait(`document.querySelector('.light-level').textContent === '37%' && document.querySelector('.light-power').textContent === 'On'`);
-  await js(`document.querySelector('.light-form [data-rgb="#7ea7ff"]').click()`);
-  assert.equal(await js(`document.querySelector('.light-form[data-action=color] input[name=value]').value`), '#7ea7ff');
-  await js(`document.querySelector('.light-form[data-action=color] button[type=submit]').click()`);
-  await wait(`document.querySelector('.light-reading .light-swatch').style.backgroundColor === 'rgb(126, 167, 255)'`);
-  await js(`var rgb = document.querySelector('.light-form[data-action=color] input[name=value]');
+  await js(`var range = lamp.querySelector('input[type=range]'); range.value = '37'; range.dispatchEvent(new Event('input', { bubbles: true }))`);
+  assert.equal(await js(`lamp.querySelector('.light-draft').textContent`), '37%');
+  assert.equal(await js(`!!lamp.querySelector('.light-feedback')`), true);
+  await js(`lamp.querySelector('[data-action=brightness] button').click()`);
+  await wait(`lamp.querySelector('.tile-value').textContent === 'On' && lamp.querySelector('.light-feedback').textContent === 'Settings sent'`);
+  await js(`lamp.querySelector('[data-rgb="#7ea7ff"]').click()`);
+  assert.equal(await js(`lamp.querySelector('[data-action=color] input[name=value]').value`), '#7ea7ff');
+  await js(`lamp.querySelector('[data-action=color] button[type=submit]').click()`);
+  await wait(`lamp.querySelector('.light-feedback').textContent === 'Settings sent'`);
+  await js(`var rgb = lamp.querySelector('[data-action=color] input[name=value]');
     rgb.value = '#ee33aa'; rgb.dispatchEvent(new Event('input', { bubbles: true }));
-    document.querySelector('.light-form[data-action=color] button[type=submit]').click()`);
-  await wait(`document.querySelector('.light-reading .light-swatch').style.backgroundColor === 'rgb(238, 51, 170)'`);
-  assert.equal(await js(`document.querySelector('.light-level').textContent`), '37%');
-  await js(`document.querySelector('.light-disclosure summary').click()`);
-  await wait(`!document.querySelector('.light-disclosure').open`);
+    lamp.querySelector('[data-action=color] button[type=submit]').click()`);
+  await wait(`lamp.querySelector('.light-feedback').textContent === 'Settings sent'`);
+  assert.equal(await js(`range.value`), '37');
+  await js(`summary.click()`);
+  await wait(`!lamp.querySelector('.light-disclosure').open`);
   const palettes = ['sage', 'graphite', 'ocean', 'teal', 'indigo', 'lavender', 'amber', 'terracotta'];
   for (const theme of ['dark', 'light']) {
     const backgrounds = new Set();
@@ -299,7 +300,7 @@ try {
   assert.equal(await js('document.getElementById("clock-sync").textContent'), 'Clock not synchronized');
   assert.equal(await js('Array.prototype.every.call(document.querySelectorAll(".climate button, .climate select"), function (input) { return input.disabled; })'), true);
   assert.equal(await js(`document.querySelector('.script-status').textContent`), 'Unavailable');
-  assert.equal(await js(`document.querySelector('.light-power').textContent`), 'Unavailable');
+  assert.equal(await js(`document.querySelector('[data-id="light.demo_color"] .control').disabled`), true);
   assert.equal(await js(`Array.prototype.every.call(document.querySelectorAll('.light-form button, .light-form input[name=value]'), function (input) { return input.disabled; })`), true);
   console.log('Browser smoke passed: light, RGB light, climate and script controls (including outage), clock, weather, themes, grid, focus, draft protection, catalogue and time zone.');
 } finally {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.8
+
+- Show color and brightness controls on existing light tiles when the device supports them, without changing the saved layout.
+- Show the installed panel version below the dashboard grid.
+
 ## 0.3.7
 
 - Add an optional RGB light card with on/off, brightness, and RGB color controls. Keep the existing light switch card as the default.

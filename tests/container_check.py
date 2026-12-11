@@ -43,6 +43,7 @@ def token(html):
 
 page = post("/login", password=password, csrf=token(get("/")))
 assert "Sign out" in page
+assert re.search(r'id="panel-version">iPad Panel v\d+\.\d+\.\d+</footer>', page)
 assert password not in page and "smoke-token" not in page
 if mode in {"demo", "generated"}:
     assert "Demo" in get("/")

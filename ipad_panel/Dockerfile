@@ -2,7 +2,7 @@ FROM python:3.12-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PANEL_DROP_PRIVILEGES=1 PANEL_STATE_DIR=/data/panel-state
 WORKDIR /app
-COPY *.py *.html *.js *.css ./
+COPY *.py *.html *.js *.css config.yaml ./
 EXPOSE 8090
 HEALTHCHECK --interval=3s --timeout=2s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2).close()"]
 CMD ["python", "/app/panel.py"]

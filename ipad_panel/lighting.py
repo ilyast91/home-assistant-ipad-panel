@@ -11,11 +11,19 @@ def describe(data):
     modes = attrs.get("supported_color_modes")
     modes = {mode for mode in modes if isinstance(mode, str)} if isinstance(modes, list) else set()
     power, rgb, brightness = data["state"], attrs.get("rgb_color"), attrs.get("brightness")
-    color = ("#%02x%02x%02x" % tuple(rgb) if power == "on" and isinstance(rgb, (list, tuple)) and len(rgb) == 3
-             and all(type(channel) is int and 0 <= channel <= 255 for channel in rgb) else None)
-    percent = (0 if power == "off" else max(1, round(100 * brightness / 255))
-               if power == "on" and type(brightness) is int and 1 <= brightness <= 255 else None)
-    return {"power": power, "canColor": bool(modes & COLOR_MODES), "canDim": bool(modes & DIM_MODES),
+    rgb_valid = (isinstance(rgb, (list, tuple)) and len(rgb) == 3
+                 and all(type(channel) is int and 0 <= channel <= 255 for channel in rgb))
+    dim_valid = type(brightness) is int and 1 <= brightness <= 255
+    can_color, can_dim = bool(modes & COLOR_MODES), bool(modes & DIM_MODES)
+    if not modes:
+        features = attrs.get("supported_features")
+        features = features if type(features) is int and features >= 0 else 0
+        # Older integrations can expose legacy COLOR (16) and BRIGHTNESS (1) flags instead of color modes.
+        can_color = rgb_valid or bool(features & 16)
+        can_dim = can_color or dim_valid or bool(features & 1)
+    color = "#%02x%02x%02x" % tuple(rgb) if power == "on" and rgb_valid else None
+    percent = 0 if power == "off" else max(1, round(100 * brightness / 255)) if power == "on" and dim_valid else None
+    return {"power": power, "canColor": can_color, "canDim": can_dim,
             "color": color, "brightness": percent}
 
 

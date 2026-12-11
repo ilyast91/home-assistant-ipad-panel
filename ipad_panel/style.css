@@ -23,6 +23,7 @@ nav form, .entry form { display: inline-block; }
 .eyebrow { color: #d8ed8b; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; font-weight: bold; }
 .clock { font-size: 78px; font-weight: 300; letter-spacing: -.07em; line-height: 1; margin-bottom: 5px; }
 .hint, #date, .update { color: #bbccbf; font-size: 14px; }
+.hint.panel-version { margin-top: 16px; text-align: right; font-size: 11px; }
 .conditions { text-align: right; }
 .weather { display: inline-block; min-width: 145px; padding: 10px 13px; margin-bottom: 5px; background: #1c2b25; border: 1px solid #44594d; border-radius: 14px; text-align: left; }
 .weather[hidden] { display: none; }
@@ -67,6 +68,11 @@ nav form, .entry form { display: inline-block; }
 .light-level { margin-left: .35em; font-weight: bold; }
 .light-swatch { display: inline-block; width: 18px; height: 18px; margin-right: 5px; vertical-align: -3px; border: 1px solid #809188; border-radius: 50%; }
 .light-tile > .light-form { display: inline-block; margin: 0 4px 4px 0; }
+.light-auto { position: relative; height: 100%; }
+.light-auto > .light-disclosure { position: absolute; left: 8px; right: 8px; bottom: 23px; }
+.light-auto > .light-disclosure summary { background: #24362c; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+[data-theme=light] .light-auto > .light-disclosure summary { background: #e9f0e5; }
+.light-auto > .light-disclosure:not([hidden]) ~ .control-form .control { padding-bottom: 48px; }
 .light-tile .light-toggle, .light-disclosure summary { min-width: 44px; padding: 8px; font-size: 13px; }
 .light-disclosure { display: inline-block; vertical-align: top; }
 .light-disclosure summary { padding-top: 11px; border: 1px solid #53695d; border-radius: 9px; }

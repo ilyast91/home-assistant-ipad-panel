@@ -79,7 +79,7 @@
     climateAvailability(slot);
   }
   function lightAvailability(tile, active) {
-    var controls = tile.querySelectorAll('.light-form input[name=value], .light-form button');
+    var controls = tile.querySelectorAll('.light-form input[name=value], .light-form button, .control-form button');
     for (var i = 0; i < controls.length; i += 1) {
       controls[i].disabled = !active || controls[i].form.hidden;
     }
@@ -100,21 +100,29 @@
     var swatch = tile.querySelector('.light-swatch'), toggle = tile.querySelector('.light-toggle');
     var powerText = active ? (on ? 'On' : 'Off') : 'Unavailable';
     var levelText = active && state.brightness != null ? state.brightness + '%' : '—';
-    if (power.textContent !== powerText) { power.textContent = powerText; }
-    if (level.textContent !== levelText) { level.textContent = levelText; }
-    if (state.power) { level.hidden = !state.canDim; }
-    swatch.hidden = !active || !state.color;
-    swatch.style.backgroundColor = state.color || '';
-    if (!toggle) { return; }
+    if (power) {
+      if (power.textContent !== powerText) { power.textContent = powerText; }
+      if (level.textContent !== levelText) { level.textContent = levelText; }
+      if (state.power) { level.hidden = !state.canDim; }
+      swatch.hidden = !active || !state.color;
+      swatch.style.backgroundColor = state.color || '';
+    }
+    var disclosure = tile.querySelector('.light-disclosure');
+    if (!disclosure) { return; }
     if (state.power) {
-      toggle.value = on ? 'turn_off' : 'turn_on';
-      toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
-      var disclosure = tile.querySelector('.light-disclosure');
+      if (toggle) {
+        toggle.value = on ? 'turn_off' : 'turn_on';
+        toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
       disclosure.hidden = !state.canDim && !state.canColor;
+      var title = state.canColor ? 'Color / dim' : 'Brightness', summary = disclosure.querySelector('summary');
+      if (summary.textContent !== title) { summary.textContent = title; }
+      summary.setAttribute('aria-label', state.canColor ? 'Color & brightness' : 'Brightness');
       if (disclosure.hidden) { disclosure.removeAttribute('open'); }
       updateLightInput(tile, 'brightness', state.canDim, state.brightness == null ? 100 : state.brightness);
       updateLightInput(tile, 'color', state.canColor, state.color || '#ffffff');
     }
+    tile.setAttribute('data-light-active', active ? 'yes' : 'no');
     lightAvailability(tile, active);
   }
   function apply(data, version, only) {
@@ -146,10 +154,9 @@
       button = slot.querySelector('button.control');
       status = slot.querySelector('.script-status');
       var light = slot.querySelector('.light-tile');
+      if (light) { updateLight(light, (data.lights || {})[id], data.stale); }
       if (slot.querySelector('.climate')) {
         updateClimate(slot, (data.climates || {})[id], data.stale);
-      } else if (light) {
-        updateLight(light, (data.lights || {})[id], data.stale);
       } else if (status) {
         state = 'Unavailable';
         if (connected && !data.stale) {
@@ -169,7 +176,7 @@
         button.setAttribute('data-available', !data.stale && (value[0] === 'on' || value[0] === 'off') ? 'yes' : 'no');
         button.disabled = !connected || button.getAttribute('data-available') !== 'yes';
         button.querySelector('.tile-value').textContent = flag ? 'On' : (value[0] === 'off' ? 'Off' : 'Unavailable');
-      } else {
+      } else if (!light) {
         slot.querySelector('.tile-value').textContent = value[0] === 'unavailable' || value[0] === 'unknown' ? 'Unavailable' : value[0];
         unit = slot.querySelector('.tile-unit');
         if (unit) { unit.textContent = value[1]; }
@@ -202,8 +209,10 @@
     event.preventDefault();
     var form = this, button = form.querySelector('button'), feedback = form.querySelector('.feedback');
     var id = form.elements.id.value, focused = document.activeElement === button, script = button.value === 'run';
+    var light = form.parentElement.classList.contains('light-auto') ? form.parentElement : null;
     if (button.disabled || pending[id]) { return; }
     pending[id] = true;
+    if (light) { lightAvailability(light, false); }
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
     feedback.className = 'feedback';
@@ -216,6 +225,7 @@
       // Ignore polls started before the command finished; their state may predate confirmation.
       applied = ++serial;
       if (code === 200) { apply(result, applied, id); }
+      else if (light) { lightAvailability(light, connected && light.getAttribute('data-light-active') === 'yes'); }
       feedback.className = 'feedback' + (code === 200 ? '' : ' error');
       feedback.textContent = code === 200 ? (script ? 'Run request sent' : 'State confirmed') :
         (result.error || (script ? 'Could not confirm the launch. Check Home Assistant.' : 'Could not confirm. Check the device and try again.'));
@@ -261,9 +271,11 @@
     while (tile && !tile.classList.contains('light-tile')) { tile = tile.parentElement; }
     var button = form.querySelector('button'), input = form.elements.value;
     if (!tile || button.disabled || pending[id]) { return; }
-    var action = input ? form.elements.action.value : button.value, feedback = tile.querySelector('.feedback');
+    var action = input ? form.elements.action.value : button.value;
+    var feedback = input ? tile.querySelector('.light-feedback') : tile.querySelector('.feedback');
+    var feedbackClass = input ? 'feedback light-feedback' : 'feedback';
     if (action === 'color' && !/^#[0-9a-f]{6}$/i.test(input.value)) {
-      feedback.className = 'feedback error'; feedback.textContent = 'Enter a color like #ffa657.';
+      feedback.className = feedbackClass + ' error'; feedback.textContent = 'Enter a color like #ffa657.';
       input.focus();
       return;
     }
@@ -271,7 +283,7 @@
     pending[id] = true;
     lightAvailability(tile, false);
     tile.setAttribute('aria-busy', 'true');
-    feedback.className = 'feedback'; feedback.textContent = 'Working…';
+    feedback.className = feedbackClass; feedback.textContent = 'Working…';
     request('POST', '/light', 'csrf=' + encodeURIComponent(form.elements.csrf.value) +
       '&id=' + encodeURIComponent(id) + '&action=' + encodeURIComponent(action) +
       '&value=' + encodeURIComponent(input ? input.value : ''), function (code, result) {
@@ -281,9 +293,9 @@
         if (input) { input.removeAttribute('data-edited'); }
         apply(result, applied, id);
       } else {
-        lightAvailability(tile, connected && tile.querySelector('.light-power').textContent !== 'Unavailable');
+        lightAvailability(tile, connected && tile.getAttribute('data-light-active') === 'yes');
       }
-      feedback.className = 'feedback' + (code === 200 ? '' : ' error');
+      feedback.className = feedbackClass + (code === 200 ? '' : ' error');
       feedback.textContent = code === 200 ? (input ? 'Settings sent' : 'State confirmed') :
         (result.error || 'Could not update the light. Check Home Assistant.');
       if (focused && document.activeElement === document.body && !button.disabled) { button.focus(); }

@@ -10,6 +10,9 @@ from climate import TARGETS
 from selection import CELLS, COLUMNS, MAX_ENTITIES
 
 TEMPLATE = Template(Path(__file__).with_name('panel.html').read_text(encoding='utf-8'))
+PANEL_VERSION = next(line.partition(':')[2].strip().strip('"\'')
+                     for line in Path(__file__).with_name('config.yaml').read_text(encoding='utf-8').splitlines()
+                     if line.startswith('version:'))
 CONTROL_DOMAINS = {'light', 'switch'}
 WEATHER_ICONS = {'Sunny': '☀', 'Clear night': '☾', 'Partly cloudy': '⛅', 'Cloudy': '☁',
                  'Rainy': '☂', 'Pouring': '☂', 'Snowy': '❄', 'Sleet': '❄', 'Thunderstorms': 'ϟ'}
@@ -151,32 +154,40 @@ def light_tile(entity, state, stale, csrf, heading):
                      f'<button type="submit" class="light-toggle" name="action" value="{"turn_off" if on else "turn_on"}" '
                      f'aria-label="{label} power" aria-pressed="{str(on).lower()}"{"" if active else " disabled"}>'
                      'Power</button></form>')
-        can_color, can_dim = state.get('canColor'), state.get('canDim')
-        contents += (f'<details class="light-disclosure"{"" if can_color or can_dim else " hidden"}>'
-                     '<summary>Adjust</summary><div class="light-options">')
-        for action, supported, title, input_type, value, attrs in (
-            ('brightness', can_dim, 'Brightness', 'range', brightness if brightness is not None else 100,
-             'min="0" max="100" step="1"'),
-            ('color', can_color, 'RGB color (#RRGGBB)', 'text', color or '#ffffff',
-             'pattern="#[0-9a-fA-F]{6}" maxlength="7" autocapitalize="off" autocorrect="off" '
-             'spellcheck="false" title="Hex RGB, for example #ffa657" required'),
-        ):
-            disabled = '' if active and supported else ' disabled'
-            contents += (f'<form class="light-form" data-action="{action}" method="post" action="/light"'
-                         f'{"" if supported else " hidden"}>{fields_html}<input type="hidden" name="action" value="{action}">'
-                         f'<label>{title}<input type="{input_type}" name="value" value="{value}" {attrs}{disabled}></label>')
-            if action == 'brightness':
-                contents += f'<span class="light-draft" hidden>{value}%</span> '
-            else:
-                contents += '<div class="light-presets" hidden>'
-                for name, rgb in (('Warm orange', '#ffa657'), ('Warm white', '#ffe1c9'), ('White', '#ffffff'),
-                                  ('Blue', '#7ea7ff'), ('Purple', '#ce92f6'), ('Red', '#ff6850')):
-                    contents += (f'<button type="button" data-rgb="{rgb}" aria-label="{name}"{disabled}>'
-                                 f'<span class="light-swatch" style="background:{rgb}"></span></button> ')
-                contents += '</div>'
-            contents += f'<button type="submit"{disabled}>Apply</button></form>'
-        contents += '</div></details><span class="feedback" role="status"></span>'
-    return f'<div class="tile light-tile">{contents}</div>'
+        contents += light_adjustments(entity.id, state, active, csrf)
+        contents += '<span class="feedback" role="status"></span>'
+    return f'<div class="tile light-tile" data-light-active="{"yes" if active else "no"}">{contents}</div>'
+
+
+def light_adjustments(entity_id, state, active, csrf):
+    can_color, can_dim = state.get('canColor'), state.get('canDim')
+    brightness = state.get('brightness')
+    fields_html = fields(csrf, entity_id)
+    title = 'Color & brightness' if can_color else 'Brightness'
+    contents = (f'<details class="light-disclosure"{"" if can_color or can_dim else " hidden"}>'
+                f'<summary aria-label="{escape(title)}">{"Color / dim" if can_color else title}</summary><div class="light-options">')
+    for action, supported, title, input_type, value, attrs in (
+        ('brightness', can_dim, 'Brightness', 'range', brightness if brightness is not None else 100,
+         'min="0" max="100" step="1"'),
+        ('color', can_color, 'RGB color (#RRGGBB)', 'text', state.get('color') or '#ffffff',
+         'pattern="#[0-9a-fA-F]{6}" maxlength="7" autocapitalize="off" autocorrect="off" '
+         'spellcheck="false" title="Hex RGB, for example #ffa657" required'),
+    ):
+        disabled = '' if active and supported else ' disabled'
+        contents += (f'<form class="light-form" data-action="{action}" method="post" action="/light"'
+                     f'{"" if supported else " hidden"}>{fields_html}<input type="hidden" name="action" value="{action}">'
+                     f'<label>{title}<input type="{input_type}" name="value" value="{value}" {attrs}{disabled}></label>')
+        if action == 'brightness':
+            contents += f'<span class="light-draft" hidden>{value}%</span> '
+        else:
+            contents += '<div class="light-presets" hidden>'
+            for name, rgb in (('Warm orange', '#ffa657'), ('Warm white', '#ffe1c9'), ('White', '#ffffff'),
+                              ('Blue', '#7ea7ff'), ('Purple', '#ce92f6'), ('Red', '#ff6850')):
+                contents += (f'<button type="button" data-rgb="{rgb}" aria-label="{name}"{disabled}>'
+                             f'<span class="light-swatch" style="background:{rgb}"></span></button> ')
+            contents += '</div>'
+        contents += f'<button type="submit"{disabled}>Apply</button></form>'
+    return contents + '<span class="feedback light-feedback" role="status"></span></div></details>'
 
 
 def render(settings, snapshot, now, entities, csrf='', notice='', theme='dark', weather_id=None, status=None, palette=DEFAULT_PALETTE):
@@ -189,10 +200,11 @@ def render(settings, snapshot, now, entities, csrf='', notice='', theme='dark', 
         label = escape(entity.label)
         kind = 'temperature' if domain == 'climate' or (domain == 'sensor' and unit in {'°C', '°F'}) else domain
         label_html = f'<span class="tile-label">{glyph(kind)}<span class="tile-name">{label}</span></span>'
+        light = status['lights'].get(entity.id, {}) if domain == 'light' else {}
         if domain == 'climate':
             inner = climate_tile(entity, status['climates'].get(entity.id), status['stale'], csrf, label_html)
         elif entity.variant == 'light_rgb':
-            inner = light_tile(entity, status['lights'].get(entity.id), status['stale'], csrf, label_html)
+            inner = light_tile(entity, light, status['stale'], csrf, label_html)
         elif domain == 'script':
             if status['stale']:
                 value = 'unavailable'
@@ -213,6 +225,9 @@ def render(settings, snapshot, now, entities, csrf='', notice='', theme='dark', 
                      f'aria-pressed="{str(value == "on").lower()}" {"" if available else "disabled"} data-available="{"yes" if available else "no"}">'
                      f'{label_html}<span class="power" aria-hidden="true">⏻</span><strong class="tile-value">{state}</strong></button>'
                      '<span class="feedback" role="status"></span></form>')
+            if domain == 'light':
+                adjust = light_adjustments(entity.id, light, available, csrf)
+                inner = f'<div class="light-tile light-auto" data-light-active="{"yes" if available else "no"}">{adjust}{inner}</div>'
         else:
             text = 'Unavailable' if value in {'unavailable', 'unknown'} else value
             inner = (f'<div class="tile">{label_html}<div class="tile-reading">'
@@ -252,7 +267,8 @@ def render(settings, snapshot, now, entities, csrf='', notice='', theme='dark', 
             f'· Last update <time id="last-update">{status["updated"]}</time></p></div></header>')
     if notice:
         body += f'<p class="notice" role="status">{escape(notice)}</p>'
-    body += (grid or '<p class="empty">No widgets yet. <a href="/edit">Add your first widget</a>.</p>') + '</div>'
+    body += grid or '<p class="empty">No widgets yet. <a href="/edit">Add your first widget</a>.</p>'
+    body += f'<footer class="hint panel-version" id="panel-version">iPad Panel v{escape(PANEL_VERSION)}</footer></div>'
     return page(settings.title, body, f'{settings.refresh_seconds};url=/' if notice else settings.refresh_seconds,
                 navigation(csrf) if csrf else '', theme, 'dashboard' if csrf else '', palette)
 
@@ -281,7 +297,7 @@ def editor_page(panel, csrf):
             '<section class="inspector"><h2>Selected widget</h2><p id="selected-id" class="hint">Select a tile</p>'
             '<label>Label<input type="text" id="widget-label" maxlength="120"></label>'
             '<label id="widget-variant-row" hidden>Card type<select id="widget-variant">'
-            '<option value="default">Light switch</option><option value="light_rgb">RGB light</option></select></label>'
+            '<option value="default">Standard light</option><option value="light_rgb">RGB light</option></select></label>'
             '<p class="hint">Size (width × height)</p><div class="toolbar size-options">'
             + ' '.join(f'<button type="button" data-width="{w}" data-height="{h}">{w} × {h}</button>'
                        for w, h in ((1, 1), (2, 1), (1, 2), (2, 2))) +
