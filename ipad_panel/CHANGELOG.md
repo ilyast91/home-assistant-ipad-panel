@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.9
+
+- Keep color and brightness controls above the power tile so they stay visible and tappable.
+- Keep known light capabilities when a Home Assistant state update temporarily omits them.
+
 ## 0.3.8
 
 - Show color and brightness controls on existing light tiles when the device supports them, without changing the saved layout.

@@ -5,7 +5,7 @@ DIM_MODES = COLOR_MODES | {"brightness", "color_temp", "white"}
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
-def describe(data):
+def describe(data, previous=None):
     attrs = data.get("attributes")
     attrs = attrs if isinstance(attrs, dict) else {}
     modes = attrs.get("supported_color_modes")
@@ -19,8 +19,10 @@ def describe(data):
         features = attrs.get("supported_features")
         features = features if type(features) is int and features >= 0 else 0
         # Older integrations can expose legacy COLOR (16) and BRIGHTNESS (1) flags instead of color modes.
-        can_color = rgb_valid or bool(features & 16)
-        can_dim = can_color or dim_valid or bool(features & 1)
+        # Some integrations omit capabilities from individual state updates, especially while switching.
+        previous = previous or {}
+        can_color = rgb_valid or bool(features & 16) or previous.get("canColor", False)
+        can_dim = can_color or dim_valid or bool(features & 1) or previous.get("canDim", False)
     color = "#%02x%02x%02x" % tuple(rgb) if power == "on" and rgb_valid else None
     percent = 0 if power == "off" else max(1, round(100 * brightness / 255)) if power == "on" and dim_valid else None
     return {"power": power, "canColor": can_color, "canDim": can_dim,

@@ -364,7 +364,7 @@ class Panel:
             data = self.demo_light if entity_id == DEMO_LIGHT else {"state": self.demo_states.get(entity_id, ("unavailable", ""))[0]}
         else:
             data = self.read_state(entity_id)
-        return describe_light(data)
+        return describe_light(data, self.snapshot.lights.get(entity_id))
 
     def confirm_light(self, entity_id, action, value):
         if not entity_id.startswith("light."):
@@ -405,7 +405,7 @@ class Panel:
                     except UPSTREAM_ERRORS as error:
                         if isinstance(error, HTTPError):
                             error.close()
-                        state = describe_light({"state": "unavailable"})
+                        state = describe_light({"state": "unavailable"}, snapshot.lights.get(entity_id))
                 else:
                     for delay in CONTROL_WAIT:
                         if delay:

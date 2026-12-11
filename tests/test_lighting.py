@@ -51,6 +51,28 @@ class LightingTests(unittest.TestCase):
         self.assertTrue(dimmer['canDim'])
         self.assertFalse(dimmer['canColor'])
 
+    def test_missing_attributes_do_not_hide_known_controls_or_invent_readings(self):
+        widget = {'id': 'light.floor_lamp'}
+        panel = Panel(Settings.from_options({'demo': False, 'timezone': 'UTC', 'entities': [widget]},
+                                            'http://ha/api', 'token'))
+        panel.selection.save([widget], '')
+        with patch.object(panel, 'request', side_effect=[
+            {'state': 'on', 'attributes': {'supported_color_modes': ['color_temp', 'xy'], 'color_mode': 'unknown'}},
+            {'state': 'off'}, {'state': 'unavailable'}, {'state': 'on', 'attributes': {'supported_color_modes': ['onoff']}},
+        ]):
+            for power in ('on', 'off', 'unavailable'):
+                panel.poll()
+                state = panel.snapshot.lights[widget['id']]
+                self.assertEqual(state['power'], power)
+                self.assertTrue(state['canColor'] and state['canDim'])
+                self.assertIsNone(state['color'])
+                self.assertEqual(state['brightness'], 0 if power == 'off' else None)
+                if power == 'unavailable':
+                    self.assertIsNone(command(state, 'color', '#abcdef'))
+            panel.poll()
+            state = panel.snapshot.lights[widget['id']]
+            self.assertFalse(state['canColor'] or state['canDim'])
+
     def test_forms_require_auth_and_send_only_supported_commands(self):
         rgb, simple = 'light.color', 'light.simple'
         widgets = [{'id': rgb}, {'id': simple}]

@@ -218,7 +218,15 @@ try {
   assert.equal(await js(`document.querySelector('[data-id="light.demo_living"] .light-disclosure').hidden`), true);
   await js(`lamp.querySelector('.control').click()`);
   await wait(`lamp.querySelector('.tile-value').textContent === 'Off'`);
-  await js(`var summary = lamp.querySelector('summary'); summary.scrollIntoView(); summary.click()`);
+  const point = await js(`(function () {
+    var summary = lamp.querySelector('summary'); summary.scrollIntoView();
+    var box = summary.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }())`);
+  assert.equal(await js(`lamp.querySelector('summary').contains(document.elementFromPoint(${point.x}, ${point.y}))`), true,
+    'The full-tile power button must not cover the light settings button');
+  await command('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+  await command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
   await wait(`lamp.querySelector('.light-disclosure').open`);
   await wait(`(function () {
     var menu = lamp.querySelector('.light-options').getBoundingClientRect();
@@ -238,7 +246,7 @@ try {
     lamp.querySelector('[data-action=color] button[type=submit]').click()`);
   await wait(`lamp.querySelector('.light-feedback').textContent === 'Settings sent'`);
   assert.equal(await js(`range.value`), '37');
-  await js(`summary.click()`);
+  await js(`lamp.querySelector('summary').click()`);
   await wait(`!lamp.querySelector('.light-disclosure').open`);
   const palettes = ['sage', 'graphite', 'ocean', 'teal', 'indigo', 'lavender', 'amber', 'terracotta'];
   for (const theme of ['dark', 'light']) {
