@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.12
+
+- Toggle humidifier power and adjust target humidity in one-point steps directly on the tile. The tile highlights when on; exact entry and modes remain under Adjust.
+
 ## 0.3.11
 
 - Fit three rows of widgets and the version label on a landscape iPad 2 without shrinking touch controls.

@@ -96,13 +96,20 @@ nav form, .entry form { display: inline-block; }
 .light-presets button { width: 44px; padding: 0; margin-bottom: 4px; }
 .light-presets .light-swatch { width: 24px; height: 24px; margin: 0; vertical-align: middle; }
 .light-tile [hidden], .humidifier-tile [hidden] { display: none; }
-.humidifier-readings { margin: 4px 0 7px; font-size: 13px; }
-.humidifier-current { font-size: 16px; font-weight: bold; }
-.humidifier-target { display: block; }
-.humidifier-tile > form, .humidifier-disclosure { display: inline-block; vertical-align: top; }
-.humidifier-tile > form { margin-right: 4px; }
-.humidifier-toggle, .humidifier-disclosure summary { min-width: 44px; padding: 8px; font-size: 13px; }
-.humidifier-disclosure summary { padding-top: 11px; border: 1px solid #53695d; border-radius: 9px; }
+.humidifier-tile { padding: 10px; }
+.humidifier-tile .tile-label { margin-right: 48px; }
+.humidifier-tile > form { position: absolute; top: 5px; right: 8px; }
+.humidifier-toggle, .humidity-stepper button { width: 44px; height: 44px; padding: 0; font-size: 22px; }
+.humidifier-toggle svg { width: 22px; height: 22px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.humidifier-readings { margin: 7px 72px 4px 0; height: 44px; font-size: 12px; line-height: 16px; }
+.humidifier-current { display: block; font-size: 20px; font-weight: bold; line-height: 24px; }
+.humidifier-disclosure summary { position: absolute; top: 53px; right: 8px; padding: 11px 6px; font-size: 13px; border: 1px solid #53695d; border-radius: 9px; }
+.humidity-stepper { position: relative; height: 44px; text-align: center; font-size: 12px; }
+.humidifier-target { display: block; margin: 0 44px; font-size: 20px; line-height: 25px; }
+.humidity-stepper button { position: absolute; top: 0; }
+.humidity-stepper [data-direction=down] { left: 0; }
+.humidity-stepper [data-direction=up] { right: 0; }
+.humidifier-power-feedback { text-align: center; }
 .humidifier-options label { margin: 0 0 4px; }
 .humidifier-options form + form { margin-top: 10px; }
 .humidifier-tile .feedback { font-size: 11px; line-height: 1.2; }
@@ -158,8 +165,8 @@ nav form, .entry form { display: inline-block; }
 [data-theme=light] .climate-options { background: #f1f5ed; border-color: #7c9282; box-shadow: 0 8px 18px #a9bcac; }
 .control:active { outline: 2px solid #d8ed8b; outline-offset: -3px; }
 .control .tile-label { padding-right: 19px; }
-.control.is-on { background: #2d3a24; border-color: #859756; }
-.control.is-on, .control.is-on .tile-label { color: #f8ffdf; }
+.tile.is-on { background: #2d3a24; border-color: #859756; }
+.tile.is-on, .tile.is-on .tile-label { color: #f8ffdf; }
 .power { position: absolute; right: 11px; top: 7px; color: #bbccbf; font-size: 19px; }
 .is-on .power { color: #dcf48a; }
 .feedback { display: block; min-height: 17px; color: #d8ed8b; font-size: 12px; padding-top: 2px; }
@@ -211,8 +218,8 @@ summary { min-height: 44px; padding: 10px 4px; font-weight: bold; }
 [data-theme=light] .tile, [data-theme=light] .weather { background: #fff; border-color: #a9bcac; color: #17251d; }
 [data-theme=light] .update time { color: #17251d; }
 [data-theme=light] .hint, [data-theme=light] #date, [data-theme=light] .update, [data-theme=light] .tile-label, [data-theme=light] .tile-unit, [data-theme=light] .power, [data-theme=light] .results small { color: #475e50; }
-[data-theme=light] .control.is-on { background: #e6f0d7; border-color: #6a8544; }
-[data-theme=light] .control.is-on, [data-theme=light] .control.is-on .tile-label, [data-theme=light] .control.is-on .power { color: #243917; }
+[data-theme=light] .tile.is-on { background: #e6f0d7; border-color: #6a8544; }
+[data-theme=light] .tile.is-on, [data-theme=light] .tile.is-on .tile-label, [data-theme=light] .tile.is-on .power { color: #243917; }
 [data-theme=light] .weather > span, [data-theme=light] .feedback { color: #3a5e28; }
 [data-theme=light] .notice, [data-theme=light] .warning { color: #75410c; }
 [data-theme=light] .danger, [data-theme=light] .feedback.error { color: #9a281f; }

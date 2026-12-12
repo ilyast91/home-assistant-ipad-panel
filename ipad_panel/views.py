@@ -204,18 +204,22 @@ def humidifier_tile(entity, state, stale, csrf, heading):
     low, high = state.get('min', 0), state.get('max', 100)
     modes = state.get('modes', [])
     value = min(high, max(low, round(target))) if target is not None else ''
-    contents = (f'{heading}<div class="humidifier-readings" role="status">'
-                f'<span class="humidifier-power">{("On" if on else "Off") if active else "Unavailable"}</span> '
-                f'<span class="humidifier-current">{"—" if current is None else f"{current:g}%"}</span> '
-                f'<span class="humidifier-target">{f"Target {target:g}%" if target is not None else ""}</span></div>')
+    contents = heading
     if csrf:
         fields_html = fields(csrf, entity.id)
+        label = escape(entity.label)
         contents += (f'<form class="humidifier-form" method="post" action="/humidifier">{fields_html}'
                      f'<button type="submit" class="humidifier-toggle" name="action" value="{"turn_off" if on else "turn_on"}" '
-                     f'aria-label="{escape(entity.label)} power" aria-pressed="{str(on).lower()}"{"" if active else " disabled"}>Power</button></form>')
+                     f'aria-label="{label} power" aria-pressed="{str(on).lower()}"{"" if active else " disabled"}>'
+                     '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+                     '<path d="M12 2v10 M7 5a9 9 0 1 0 10 0"/></svg></button></form>')
+    contents += (f'<div class="humidifier-readings" role="status">'
+                 f'<span class="humidifier-power">{("On" if on else "Off") if active else "Unavailable"}</span>'
+                 f'<span class="humidifier-current">{"—" if current is None else f"{current:g}%"}</span></div>')
+    if csrf:
         contents += (f'<details class="humidifier-disclosure"{"" if state.get("canSet") or modes else " hidden"}>'
                      '<summary>Adjust</summary><div class="humidifier-options">')
-        for action, supported, label, input_html in (
+        for action, supported, field_label, input_html in (
             ('humidity', state.get('canSet'), 'Target humidity (%)',
              f'<input name="value" type="number" min="{low}" max="{high}" step="1" value="{value}" required'
              f'{"" if active and state.get("canSet") else " disabled"}>'),
@@ -225,10 +229,20 @@ def humidifier_tile(entity, state, stale, csrf, heading):
         ):
             contents += (f'<form class="humidifier-form" data-action="{action}" method="post" action="/humidifier"'
                          f'{"" if supported else " hidden"}>{fields_html}<input type="hidden" name="action" value="{action}">'
-                         f'<label>{label}{input_html}</label><button type="submit"{"" if active and supported else " disabled"}>Apply</button></form>')
-        contents += ('<span class="feedback humidifier-feedback" role="status"></span></div></details>'
-                     '<span class="feedback humidifier-power-feedback" role="status"></span>')
-    return f'<div class="tile humidifier-tile" data-active="{"yes" if active else "no"}">{contents}</div>'
+                         f'<label>{field_label}{input_html}</label><button type="submit"{"" if active and supported else " disabled"}>Apply</button></form>')
+        contents += '<span class="feedback humidifier-feedback" role="status"></span></div></details>'
+    contents += (f'<div class="humidity-stepper"{" hidden" if target is None else ""}>'
+                 f'<strong class="humidifier-target" role="status">{"—" if target is None else f"{target:g}%"}</strong>Target')
+    if csrf:
+        for direction, symbol, verb in [('down', '−', 'Decrease'), ('up', '+', 'Increase')]:
+            available = state.get(direction) is not None
+            contents += (f'<form class="humidifier-form" method="post" action="/humidifier">{fields_html}'
+                         f'<button type="submit" name="action" value="humidity_{direction}" data-direction="{direction}" '
+                         f'aria-label="{verb} {label} target humidity" data-available="{"yes" if available else "no"}"'
+                         f'{"" if active and available else " disabled"}>{symbol}</button></form>')
+    contents += '</div><span class="feedback humidifier-power-feedback" role="status"></span>'
+    return (f'<div class="tile humidifier-tile{" is-on" if active and on else ""}" '
+            f'data-active="{"yes" if active else "no"}">{contents}</div>')
 
 
 def render(settings, snapshot, now, entities, csrf='', notice='', theme='dark', weather_id=None, status=None, palette=DEFAULT_PALETTE):

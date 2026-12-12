@@ -163,7 +163,7 @@
   function humidifierAvailability(tile, active) {
     var controls = tile.querySelectorAll('button, input[name=value], select');
     for (var i = 0; i < controls.length; i += 1) {
-      controls[i].disabled = !active || controls[i].form.hidden;
+      controls[i].disabled = !active || controls[i].form.hidden || controls[i].getAttribute('data-available') === 'no';
     }
   }
   function updateHumidifier(tile, state, stale) {
@@ -173,7 +173,7 @@
     var readings = {
       power: active ? (on ? 'On' : 'Off') : 'Unavailable',
       current: state.current == null ? '—' : state.current + '%',
-      target: state.target == null ? '' : 'Target ' + state.target + '%'
+      target: state.target == null ? '—' : state.target + '%'
     };
     for (var key in readings) {
       if (Object.prototype.hasOwnProperty.call(readings, key)) {
@@ -181,7 +181,15 @@
         if (label.textContent !== readings[key]) { label.textContent = readings[key]; }
       }
     }
+    if (active && on) { tile.classList.add('is-on'); }
+    else { tile.classList.remove('is-on'); }
+    tile.querySelector('.humidity-stepper').hidden = state.target == null;
     if (!toggle) { return; }
+    var steps = tile.querySelectorAll('[data-direction]');
+    for (var j = 0; j < steps.length; j += 1) {
+      var next = state[steps[j].getAttribute('data-direction')];
+      steps[j].setAttribute('data-available', next == null ? 'no' : 'yes');
+    }
     if (state.power) {
       toggle.value = on ? 'turn_off' : 'turn_on';
       toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -443,6 +451,10 @@
         feedback.classList.add('error');
       }
       feedback.textContent = code === 200 ? 'State confirmed' : (result.error || 'Could not update the humidifier.');
+      if (!input && code !== 200) {
+        feedback.title = feedback.textContent;
+        feedback.textContent = 'Not confirmed';
+      } else { feedback.removeAttribute('title'); }
       if (focused && document.activeElement === document.body && !button.disabled) { button.focus(); }
     });
   }
