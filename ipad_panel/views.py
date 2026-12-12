@@ -36,7 +36,8 @@ def glyph(kind):
 def page(title, content, refresh=None, navigation='', theme='dark', script='', palette=DEFAULT_PALETTE):
     refresh_tag = f'<noscript><meta http-equiv="refresh" content="{refresh}"></noscript>' if refresh else ''
     return TEMPLATE.substitute(title=escape(title), content=content, refresh=refresh_tag, navigation=navigation,
-                               theme=theme, palette=palette, script=f'<script src="/{script}.js" defer></script>' if script else '')
+                               theme=theme, palette=palette, page_name=script,
+                               script=f'<script src="/{script}.js" defer></script>' if script else '')
 
 
 def fields(csrf, entity_id=None):

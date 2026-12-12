@@ -114,6 +114,23 @@ try {
   }())`);
   assert.equal(await js('location.pathname'), '/edit');
   assert.match(await js(`document.querySelector('[data-widget="sensor.demo_temperature"]').textContent`), /2 × 1/);
+  await js(`document.getElementById('save-layout').click()`);
+  await wait(`document.querySelector('#dashboard [data-id="sensor.demo_temperature"]')`);
+  // iPad 2 in landscape: full screen, status bar, and Safari toolbars.
+  for (const height of [768, 748, 704, 672]) {
+    await command('Emulation.setDeviceMetricsOverride', { width: 1024, height, deviceScaleFactor: 1, mobile: true });
+    const bounds = await js(`({
+      page: document.documentElement.scrollHeight,
+      top: document.querySelector('.eyebrow').getBoundingClientRect().top,
+      bottom: document.querySelector('[data-id="sensor.demo_temperature"] .tile').getBoundingClientRect().bottom,
+      version: document.getElementById('panel-version').getBoundingClientRect().bottom
+    })`);
+    assert.ok(bounds.top >= 0 && bounds.bottom < bounds.version && bounds.version <= height && bounds.page <= height,
+      'Three dashboard rows must fit at 1024×' + height + ': ' + JSON.stringify(bounds));
+  }
+  await command('Emulation.clearDeviceMetricsOverride');
+  await js(`document.querySelector('a[href="/edit"]').click()`);
+  await wait('document.querySelector("#board [data-widget]")');
   await js(`(function () {
     var handle = document.querySelector('[data-grip="sensor.demo_humidity"]');
     var destination = document.querySelector('[data-cell="10"]'); destination.scrollIntoView({block:'center'});

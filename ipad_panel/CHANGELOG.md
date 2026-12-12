@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11
+
+- Fit three rows of widgets and the version label on a landscape iPad 2 without shrinking touch controls.
+
 ## 0.3.10
 
 - Hide dashboard navigation by default; open it with the corner button or a downward swipe and let it close automatically.

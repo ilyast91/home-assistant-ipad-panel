@@ -222,6 +222,21 @@ summary { min-height: 44px; padding: 10px 4px; font-weight: bold; }
 [data-theme=light] .cell.empty-cell { background: #f4f7f2; }
 [data-theme=light] .board .drag-target { border-color: #3a5e28; outline-color: #3a5e28; }
 .board .cell.grid-conflict { outline: 2px solid #db7555; outline-offset: -3px; }
+/* Leave room for three full rows and the version on a landscape iPad 2. */
+@media (min-width: 741px) and (max-height: 830px) and (orientation: landscape) {
+  .panel[data-page=dashboard] { padding-bottom: 8px; }
+  .panel-nav + #dashboard { padding-top: 0; }
+  .overview { margin-bottom: 14px; }
+  .overview .eyebrow, #date { margin-bottom: 6px; }
+  #timezone-label, .hint.panel-version { margin: 0; }
+}
+@media (min-width: 741px) and (max-height: 743px) and (orientation: landscape) {
+  .panel[data-page=dashboard] { padding-top: 14px; }
+  .overview { margin-bottom: 10px; }
+  .conditions { padding-right: 24px; }
+  .clock { float: left; font-size: 64px; margin: 0 24px 0 0; }
+  #date { padding-top: 9px; }
+}
 @media (max-width: 740px) {
   .panel { padding: 16px; }
   .clock { font-size: 64px; }
