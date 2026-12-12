@@ -22,6 +22,19 @@ class HumidityTests(unittest.TestCase):
         self.assertEqual(command(state, 'mode', 'sleep'), ('set_mode', {'mode': 'sleep'}))
         self.assertIsNone(command(describe({'state': 'unavailable', 'attributes': attrs}), 'turn_on', ''))
 
+    def test_humidity_steps(self):
+        for target, down, up in [(50, 49, 51), (50.5, 50, 51), (30, None, 31), (70, 69, None),
+                                 (0, None, 30), (90, 70, None), (None, None, None)]:
+            with self.subTest(target=target):
+                attrs = {'humidity': target, 'min_humidity': 30, 'max_humidity': 70}
+                state = describe({'state': 'on', 'attributes': attrs})
+                for direction, expected in [('down', down), ('up', up)]:
+                    result = command(state, 'humidity_' + direction, '65')
+                    self.assertEqual(result, None if expected is None else ('set_humidity', {'humidity': expected}))
+                    self.assertEqual(state[direction], expected)
+        unavailable = describe({'state': 'unavailable', 'attributes': {'humidity': 50}})
+        self.assertIsNone(command(unavailable, 'humidity_up', ''))
+
     def test_http_forms_confirm_power_target_and_mode(self):
         entity = 'humidifier.room'
         widgets = [{'id': entity}]
